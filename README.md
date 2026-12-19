@@ -74,8 +74,19 @@ L'exe est dans `dist\`. Pour le diffuser :
    navigateur », icône `icone/app.svg`, et sa fiche (à quoi elle sert, prise en main).
 3. Déposez l'exe dans le sous-dossier de l'app, dans le dossier de l'équipe.
 
-Pour une nouvelle version : notez les changements dans `CHANGELOG.md` (« Non publié »), puis
-`python scripts/bump_version.py 0.2.0`, fabriquez l'exe et déposez-le avec son nouveau numéro.
+### Publier une nouvelle version
+
+Le dépôt contient déjà les workflows GitHub : tests à chaque push, et release automatique.
+
+1. Au fil des PR, notez les changements dans `CHANGELOG.md`, section « Non publié ». Ces PR ne changent pas la
+   version et ne publient rien.
+2. Quand vous voulez publier : une PR « Version 0.2.0 » avec `python scripts/bump_version.py 0.2.0` (ou `patch`,
+   `minor`, `major`).
+3. Fusionnez-la : le workflow **Release** crée le tag `v0.2.0` et la release, avec la section du CHANGELOG en
+   description, puis y joint `NomDeLApp-0.2.0.exe` (une dizaine de minutes).
+4. Téléchargez l'exe depuis la release et déposez-le dans le sous-dossier de l'app, dans le dossier de l'équipe.
+
+Ne créez pas le tag ni la release à la main. En secours : onglet *Actions › Release › Run workflow*.
 
 ## Ce qu'il y a dans le modèle
 
@@ -90,6 +101,8 @@ Pour une nouvelle version : notez les changements dans `CHANGELOG.md` (« Non pu
 | `app.spec`, `build_exe.bat`, `build_exe_mac.sh` | Fabrication de l'exe. |
 | `scripts/` | Renommer l'app, changer de version, fabriquer les icônes. |
 | `tests/` | Tests du contrat et de l'API d'exemple. |
+| `.github/workflows/` | Tests à chaque push ; release et exe à la fusion d'une nouvelle version. |
+| `CLAUDE.md` | Règles pour Claude quand il travaille sur l'app (versions, PR). |
 
 ## Le contrat de Studio Dock, en bref
 
