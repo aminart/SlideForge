@@ -2,6 +2,11 @@
 
 ## [Non publié]
 
+### Modifié
+
+- `studiodock_ia` n'est plus copié dans l'app : il vient du paquet partagé `studiodock-contrat` (Studio Dock).
+  Workflow « Mises à jour de la suite » : chaque jour, PR automatique si Night Navy ou ce contrat ont une nouvelle
+  version (tests passés, sans changement de version).
 ### Ajouté
 
 - Workflows GitHub : tests à chaque push, fabrication de l'exe, et release automatique à la fusion d'une PR qui

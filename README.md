@@ -48,7 +48,7 @@ l'interface s'affiche tout de suite. Sur Mac : `python backend/launcher.py --no-
   utilisez les classes du design system (`bg-surface`, `text-ink`, `text-accent`, `nn-btn`, `nn-card`…) plutôt que
   des couleurs écrites en dur.
 - **API** : `backend/main.py`, sous `/api/…`. Ne touchez pas à `/health`.
-- **IA** : `studiodock_ia.pour_app(APP_ID)` donne la connexion et le modèle réglés dans Studio Dock (exemple :
+- **IA** : `studiodock_ia.pour_app(APP_ID)` (paquet partagé `studiodock-contrat`, dans `backend/requirements.txt`) donne la connexion et le modèle réglés dans Studio Dock (exemple :
   route `/api/ia`). Ne recopiez jamais la clé dans l'interface ni dans un journal.
 - **Tests** : `python -m pytest`. Ceux de `tests/test_contrat.py` vérifient le contrat de Studio Dock : ils doivent
   toujours passer.
@@ -95,7 +95,6 @@ Ne créez pas le tag ni la release à la main. En secours : onglet *Actions › 
 | `backend/app_info.py` | Identité de l'app : le seul fichier à adapter (ou `scripts/renommer.py`). |
 | `backend/launcher.py` | Point d'entrée de l'exe : contrat de Studio Dock. À ne pas modifier. |
 | `backend/main.py` | Serveur : `/health`, votre API, l'interface compilée. |
-| `backend/studiodock_ia.py` | Lecture des modèles d'IA de Studio Dock. Copie : ne pas modifier. |
 | `frontend/` | Interface React + Tailwind avec Night Navy (`night-navy` dans `package.json`). |
 | `icone/` | Icône de l'app : SVG, petite version, `.ico`. |
 | `app.spec`, `build_exe.bat`, `build_exe_mac.sh` | Fabrication de l'exe. |

@@ -1,2 +1,3 @@
 fastapi>=0.110
 uvicorn>=0.29
+studiodock-contrat @ https://github.com/aminart/StudioDock/archive/bc984390adca69f01c17420b04f02b8fd9885333.zip#subdirectory=contrat  # module studiodock_ia, partagé par la suite (mis à jour par le workflow « Mises à jour de la suite »)
