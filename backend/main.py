@@ -1278,11 +1278,32 @@ def _preparer_slides_rendu(demande: RenderRequest) -> tuple[list[dict[str, Any]]
     return slides_preparees, nb_principales, total_secondes_principales
 
 
+def _dossier_donnees() -> Path:
+    """Dossier où l'app garde l'historique et les thèmes.
+
+    L'exe se décompresse dans un dossier temporaire effacé à sa fermeture : il écrit donc dans le dossier de
+    l'utilisateur (Windows : %APPDATA%\\SlideForge ; Mac : ~/Library/Application Support/SlideForge ; ailleurs :
+    ~/.local/share/SlideForge). En développement, rien ne change : backend/data (ignoré par git).
+    """
+    surcharge = os.environ.get("SLIDEFORGE_DATA_DIR", "").strip()
+    if surcharge:
+        return Path(surcharge)
+    if not getattr(sys, "frozen", False):
+        return Path(__file__).resolve().parent / "data"
+    if sys.platform.startswith("win"):
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    return base / APP_NAME
+
+
 def _fichier_themes_personnalises() -> Path:
     surcharge = os.environ.get("SLIDEFORGE_THEMES_FILE", "").strip()
     if surcharge:
         return Path(surcharge)
-    return Path(__file__).resolve().parent / "data" / "custom_themes.json"
+    return _dossier_donnees() / "custom_themes.json"
 
 
 def _generer_slug_theme(nom: str, existants: set[str]) -> str:
@@ -1410,7 +1431,7 @@ def _fichier_historique() -> Path:
     surcharge = os.environ.get("SLIDEFORGE_HISTORY_FILE", "").strip()
     if surcharge:
         return Path(surcharge)
-    return Path(__file__).resolve().parent / "data" / "history.json"
+    return _dossier_donnees() / "history.json"
 
 
 def _maintenant_iso() -> str:
@@ -1498,7 +1519,7 @@ def lire_entree_historique(entry_id: str) -> HistoryEntry:
 
 @app.post("/api/history", response_model=HistorySummary)
 def enregistrer_historique(entree: HistoryEntry) -> HistorySummary:
-    """Crée ou met à jour une présentation dans l'historique local (backend/data/history.json)."""
+    """Crée ou met à jour une présentation dans l'historique local (history.json, voir _dossier_donnees)."""
     entrees = _charger_historique()
     maintenant = _maintenant_iso()
 
