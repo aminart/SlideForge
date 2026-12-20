@@ -2424,7 +2424,7 @@ const AtelierSlideForge: React.FC<{
 
                 <div className="flex flex-col gap-2.5">
                   <span className="text-sm font-bold text-ink">{t.ui.palette}</span>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-3.5">
                     {STYLES_DECK.map((s) => {
                       const actif = !themePersonnaliseActif && deckStyle === s.value;
                       const loc = t.styles[s.value];
@@ -2435,9 +2435,12 @@ const AtelierSlideForge: React.FC<{
                           onClick={() => selectionnerStyleIntegree(s.value)}
                           title={loc.description}
                           aria-pressed={actif}
-                          className={`nn-btn justify-start ${actif ? "nn-btn-soft" : "nn-btn-secondary"}`}
+                          className="flex cursor-pointer flex-col gap-1.5 border-0 bg-transparent p-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                         >
-                          {loc.label}
+                          <ApercuPalette style={s.value} accent={customAccent} actif={actif} />
+                          <span className={`text-[13px] ${actif ? "font-medium text-accent" : "text-ink-muted"}`}>
+                            {loc.label}
+                          </span>
                         </button>
                       );
                     })}
@@ -2551,6 +2554,39 @@ const AtelierSlideForge: React.FC<{
 };
 
 /* ==================== Petits composants de l'atelier ==================== */
+
+// Aperçu d'une palette intégrée : une moitié sombre, une moitié claire, avec les vraies couleurs des slides
+const ApercuPalette: React.FC<{ style: DeckStyle; accent: string; actif: boolean }> = ({ style, accent, actif }) => {
+  const moitie = (theme: SlideTheme) => (
+    <div
+      className="sf-slide"
+      data-theme={theme}
+      style={{ width: "50%", height: "100%", padding: "0 10px", justifyContent: "center", gap: 5 }}
+    >
+      <span style={{ fontFamily: "var(--sf-font-display)", fontWeight: 700, fontSize: 15, lineHeight: 1, color: "var(--s-ink)" }}>
+        Aa
+      </span>
+      <span style={{ display: "block", width: 22, height: 3, borderRadius: 2, background: "var(--s-accent)" }} />
+    </div>
+  );
+  return (
+    <div
+      aria-hidden="true"
+      className={`sf-canvas-stage flex overflow-hidden rounded-lg ${actif ? "ring-2 ring-accent ring-offset-2 ring-offset-surface" : "ring-1 ring-line"}`}
+      data-deck-style={style}
+      style={{
+        position: "relative",
+        width: "100%",
+        height: 52,
+        transform: "none",
+        ...(style === "corporate" ? ({ "--brand-accent": accent } as React.CSSProperties) : {}),
+      }}
+    >
+      {moitie("dark")}
+      {moitie("light")}
+    </div>
+  );
+};
 
 type NomIcone =
   | "annuler"
