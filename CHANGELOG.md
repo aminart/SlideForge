@@ -2,6 +2,8 @@
 
 ## [Non publié]
 
+## [0.2.0] — 2026-12-20
+
 ### Ajouté
 
 - Pendant la génération, l'écran montre l'étape en cours (l'histoire, les slides, la relecture) et la barre avance
