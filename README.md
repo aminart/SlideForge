@@ -1,38 +1,40 @@
-# Modèle d'app de la suite Studio Dock
+# SlideForge
 
-Point de départ d'une nouvelle app de la suite (SpecGen, AuditErgo, DocAnalyser…). Ce modèle contient déjà :
+Application de la suite Studio Dock qui transforme un document en présentation orale « anti-PowerPoint » : une idée
+par slide, peu de mots à l'écran, et l'essentiel du discours dans les notes de l'orateur.
 
-- **Night Navy**, le design system commun : couleurs claires et sombres, en-tête de la suite, boutons, champs,
-  cases à cocher ;
-- **le contrat de Studio Dock** : lancement avec `--port` et `--no-browser`, réponse sur `/health`, arrêt propre ;
-  l'app se lance, s'affiche et s'arrête depuis le portail sans rien ajouter ;
-- **le modèle d'IA de Studio Dock** : l'app lit celui que l'équipe a réglé dans Réglages › Modèles d'IA ;
-- **la fabrication du .exe** (PyInstaller) et une icône provisoire dans le style de la suite.
+## Ce que fait l'app
 
-Une petite page d'exemple (« Analyser un texte ») montre les composants en action : remplacez-la par votre app.
+1. **Préparer.** Déposez un document (PDF, Word, PowerPoint, Excel ou Markdown, 25 Mo au plus) ou collez du texte,
+   puis choisissez le public (direction, équipe, client) et la durée (5, 15 ou 30 minutes). Dans « Plus
+   d'options » : titre, précision sur le public, palette, nombre de slides, rythme sombre / clair et annexes de
+   questions-réponses.
+2. **Générer.** L'IA réglée dans Studio Dock travaille en trois passes :
+   - le **plan narratif** : message central, action attendue de l'audience, un titre-affirmation par slide ;
+   - les **slides**, qui suivent ce plan ;
+   - une **relecture** par un « directeur artistique », guidée par des contrôles automatiques : chiffres absents du
+     document, slides trop chargées, titres trop longs, layouts incomplets.
+3. **Atelier.** Chaque slide se modifie directement : texte, mise en page (13 layouts : chiffre clé, contraste,
+   trois piliers, frise, barres, jauge, courbe, schéma sur mesure…), thème sombre ou clair, données des graphiques,
+   schémas Mermaid, images extraites du document, notes. On peut reformuler une slide avec l'IA. Les points à
+   vérifier restent affichés jusqu'à « C'est vérifié ».
+4. **Présenter ou exporter.** « Présenter » ouvre le deck en plein écran dans l'app. Exporter donne :
+   - une **page web** autonome : polices intégrées, utilisable hors ligne, vue présentateur (S), coach de rythme,
+     pointeur laser (L), annotation (D), vue d'ensemble (O), écran noir (B), annexes Q&A ;
+   - un **PDF 16:9** ;
+   - un **mémo oral** imprimable (miniatures, notes et minutage) ;
+   - le **projet** (`.slideforge.json`), pour le rouvrir plus tard.
 
-Guide complet des règles de la suite : document « Faire une app de la suite Studio Dock ».
+Chaque présentation s'enregistre seule dans l'**historique**. Les thèmes personnalisés (couleurs, polices, logo) se
+créent dans le panneau Apparence. Historique et thèmes sont gardés sur le poste, dans le dossier de l'utilisateur
+(Windows : `%APPDATA%\SlideForge` ; Mac : `~/Library/Application Support/SlideForge`).
 
-## En 5 étapes
+L'IA n'est jamais appelée directement par l'interface : le serveur utilise la connexion et le modèle réglés dans
+Studio Dock (Réglages › Modèles d'IA), sans jamais afficher ni journaliser la clé.
 
-### 1. Copier le modèle
-
-Sur GitHub : bouton **Use this template › Create a new repository**, puis récupérez votre dépôt sur votre poste
-(GitHub Desktop, ou `git clone`).
+## Développer
 
 Prérequis : Python 3.11 ou plus, Node.js 20 ou plus.
-
-### 2. Donner son nom à l'app
-
-```
-python scripts/renommer.py "Nom de l'app" --port 8110
-```
-
-Le script remplit `backend/app_info.py` (identifiant, nom, programme, port) et le titre de la page. **Le port doit
-être unique dans la suite** : 8010 (SpecGen), 8020 (DocAnalyser), 8501 (AuditErgo) et 8030 à 8080 (apps ajoutées par
-Studio Dock) sont pris. Demandez à la personne qui gère le catalogue de l'équipe.
-
-### 3. Développer
 
 ```
 pip install -r requirements-dev.txt
@@ -40,77 +42,61 @@ cd frontend && npm install && cd ..
 start_dev.bat
 ```
 
-`start_dev.bat` lance le serveur Python et l'interface sur http://localhost:5173 : chaque modification de
-l'interface s'affiche tout de suite. Sur Mac : `python backend/launcher.py --no-browser` dans un terminal,
-`cd frontend && npm run dev` dans un autre.
+`start_dev.bat` lance le serveur (port 8110) et l'interface sur http://localhost:5173. Sur Mac :
+`python backend/launcher.py --no-browser` dans un terminal, `cd frontend && npm run dev` dans un autre.
 
-- **Interface** : `frontend/src/App.tsx`. Gardez l'en-tête (`nn-appbar`) et le titre de page (`nn-page-head`) ;
-  utilisez les classes du design system (`bg-surface`, `text-ink`, `text-accent`, `nn-btn`, `nn-card`…) plutôt que
-  des couleurs écrites en dur.
-- **API** : `backend/main.py`, sous `/api/…`. Ne touchez pas à `/health`.
-- **IA** : `studiodock_ia.pour_app(APP_ID)` (paquet partagé `studiodock-contrat`, dans `backend/requirements.txt`) donne la connexion et le modèle réglés dans Studio Dock (exemple :
-  route `/api/ia`). Ne recopiez jamais la clé dans l'interface ni dans un journal.
-- **Tests** : `python -m pytest`. Ceux de `tests/test_contrat.py` vérifient le contrat de Studio Dock : ils doivent
-  toujours passer.
+Tests :
 
-### 4. Lui donner son icône
+```
+python -m pytest
+cd frontend && npm run build
+```
 
-Remplacez les trois fichiers du dossier `icone/` : `app.svg`, `app-petit.svg` (version simplifiée pour les petites
-tailles) et `app.ico`. Pour une icône dans le style de la suite, demandez à Claude avec le skill
-« icône app suite ». Le script `scripts/fabriquer_icones.py` produit le `.ico` à partir des deux SVG.
+Les tests de `tests/test_contrat.py` vérifient le contrat de Studio Dock : ils doivent toujours passer.
 
-Seule l'icône a la couleur propre de l'app : tout le reste suit Night Navy.
+## Organisation du code
 
-### 5. Fabriquer l'exe et l'ajouter au portail
+| Fichier | Rôle |
+|---|---|
+| `backend/main.py` | API : extraction du document, storyboard IA en trois passes, reformulation, rendu du deck et du mémo, historique, thèmes. |
+| `backend/qualite.py` | Contrôles sans IA : chiffres introuvables dans le document, densité des slides, structure des layouts. |
+| `backend/polices.py`, `backend/fonts/` | Polices libres (OFL) intégrées au deck exporté. |
+| `backend/templates/deck.html` | Gabarit du deck : layouts, transitions, ajustement du texte, outils de présentation. |
+| `backend/templates/memo.html` | Gabarit du mémo oral. |
+| `backend/app_info.py` | Identité de l'app (identifiant `slideforge`, port 8110). |
+| `backend/launcher.py` | Point d'entrée de l'exe : contrat de Studio Dock. À ne pas modifier. |
+| `frontend/src/App.tsx` | Interface : écrans Préparer et Atelier, historique, export. |
+| `frontend/src/SlideCanvas.tsx` | Slide 16:9 modifiable de l'Atelier. |
+| `frontend/src/i18n.ts` | Textes en français et en anglais. |
+| `icone/` | Icône de l'app (SVG, `.ico`, `.icns`). |
+| `app.spec`, `build_exe.bat`, `build_exe_mac.sh` | Fabrication de l'exe. |
+
+Interface : classes et jetons du design system Night Navy, en-tête `nn-appbar`, titre `nn-page-head`. Seule
+l'icône a la couleur propre de l'app.
+
+## Fabriquer l'exe et publier
 
 ```
 build_exe.bat
 ```
 
-L'exe est dans `dist\`. Pour le diffuser :
+Les versions suivent `CHANGELOG.md` : chaque PR ajoute sa ligne dans « Non publié » sans toucher à `VERSION`. Une
+release est une PR « Version X.Y.Z » qui ne fait que `python scripts/bump_version.py X.Y.Z`. Sa fusion sur `main`
+crée le tag, la release et l'exe (workflow `.github/workflows/release.yml`). Ne créez jamais le tag ni la release à
+la main.
 
-1. Renommez-le avec sa version, par exemple `NomDeLApp-0.1.0.exe`.
-2. Dans Studio Dock, onglet **Préparer pour l'équipe › Applications**, ajoutez l'app : type « S'ouvre dans le
-   navigateur », icône `icone/app.svg`, et sa fiche (à quoi elle sert, prise en main).
-3. Déposez l'exe dans le sous-dossier de l'app, dans le dossier de l'équipe.
-
-### Publier une nouvelle version
-
-Le dépôt contient déjà les workflows GitHub : tests à chaque push, et release automatique.
-
-1. Au fil des PR, notez les changements dans `CHANGELOG.md`, section « Non publié ». Ces PR ne changent pas la
-   version et ne publient rien.
-2. Quand vous voulez publier : une PR « Version 0.2.0 » avec `python scripts/bump_version.py 0.2.0` (ou `patch`,
-   `minor`, `major`).
-3. Fusionnez-la : le workflow **Release** crée le tag `v0.2.0` et la release, avec la section du CHANGELOG en
-   description, puis y joint `NomDeLApp-0.2.0.exe` (une dizaine de minutes).
-4. Téléchargez l'exe depuis la release et déposez-le dans le sous-dossier de l'app, dans le dossier de l'équipe.
-
-Ne créez pas le tag ni la release à la main. En secours : onglet *Actions › Release › Run workflow*.
-
-## Ce qu'il y a dans le modèle
-
-| Fichier | Rôle |
-|---|---|
-| `backend/app_info.py` | Identité de l'app : le seul fichier à adapter (ou `scripts/renommer.py`). |
-| `backend/launcher.py` | Point d'entrée de l'exe : contrat de Studio Dock. À ne pas modifier. |
-| `backend/main.py` | Serveur : `/health`, votre API, l'interface compilée. |
-| `frontend/` | Interface React + Tailwind avec Night Navy (`night-navy` dans `package.json`). |
-| `icone/` | Icône de l'app : SVG, petite version, `.ico`. |
-| `app.spec`, `build_exe.bat`, `build_exe_mac.sh` | Fabrication de l'exe. |
-| `scripts/` | Renommer l'app, changer de version, fabriquer les icônes. |
-| `tests/` | Tests du contrat et de l'API d'exemple. |
-| `.github/workflows/` | Tests à chaque push ; release et exe à la fusion d'une nouvelle version. |
-| `CLAUDE.md` | Règles pour Claude quand il travaille sur l'app (versions, PR). |
+Dans Studio Dock, l'app s'ajoute dans **Préparer pour l'équipe › Applications** (type « S'ouvre dans le
+navigateur », icône `icone/app.svg`), et l'exe se dépose dans son sous-dossier du dossier de l'équipe.
 
 ## Le contrat de Studio Dock, en bref
 
 ```
-NomDeLApp.exe [--port 8110] [--no-browser] [--version]
-GET /health -> {"status": "ok", "app": "<APP_ID>", "name": "<APP_NAME>", "version": "x.y.z"}
+SlideForge.exe [--port 8110] [--no-browser] [--version]
+GET /health -> {"status": "ok", "app": "slideforge", "name": "SlideForge", "version": "x.y.z"}
 ```
 
-- `--port` imposé et déjà pris par une autre application : l'app s'arrête avec le code 2 (Studio Dock l'affiche).
+- `--port` imposé et déjà pris : l'app s'arrête avec le code 2.
 - `--no-browser` : Studio Dock ouvre lui-même le navigateur.
-- Lancée seule (double-clic), l'app prend son port par défaut, ou un port libre, et ouvre le navigateur.
-- L'`app` renvoyée par `/health` est l'identifiant de l'app dans le catalogue de Studio Dock.
+- Lancée seule (double-clic), l'app prend le port 8110, ou un port libre, et ouvre le navigateur.
+
+Guide complet des règles de la suite : document « Faire une app de la suite Studio Dock ».
