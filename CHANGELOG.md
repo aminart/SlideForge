@@ -26,6 +26,9 @@
 
 ### Corrigé
 
+- Plus d'emplacement « Visuel suggéré » dans le deck : sans image ni schéma, la slide « texte + visuel » devient une
+  slide de texte, la slide plein écran prend un fond aux couleurs du thème, et le schéma sur mesure absent laisse
+  place aux points clés. L'IA privilégie les visuels qu'elle produit elle-même (schémas, graphiques).
 - Plus aucune valeur d'exemple dans un deck : un graphique sans données passe à un layout textuel, et le rendu
   affiche « Données à ajouter » au lieu de barres, courbe, jauge ou « 100 % » inventés.
 - L'exe garde l'historique et les thèmes personnalisés d'une session à l'autre : ils sont enregistrés dans le

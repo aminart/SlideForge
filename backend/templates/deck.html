@@ -844,6 +844,8 @@
 
     .layout-split_visual { padding: 64px 76px 72px; }
     .split-grid { display: grid; grid-template-columns: 1.06fr 0.94fr; gap: 52px; align-items: center; height: 100%; }
+    .split-grid.is-text-only { grid-template-columns: minmax(0, 1fr); max-width: 980px; }
+    .split-grid.is-text-only .split-copy .headline { font-size: 60px; }
     .split-copy { display: flex; flex-direction: column; justify-content: center; }
     .split-copy .headline { font-size: 50px; margin-bottom: 24px; }
     .split-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
@@ -921,6 +923,11 @@
         radial-gradient(760px 460px at 78% 24%, rgba(75, 91, 239, 0.45), transparent 65%),
         radial-gradient(620px 460px at 20% 80%, rgba(56, 189, 248, 0.28), transparent 62%),
         linear-gradient(135deg, #090E21 0%, #15214A 52%, #0A1026 100%);
+      /* Sans photo : un fond aux couleurs du thème plutôt qu'un emplacement vide. */
+      background:
+        radial-gradient(760px 460px at 78% 24%, color-mix(in srgb, var(--s-accent) 55%, transparent), transparent 65%),
+        radial-gradient(620px 460px at 20% 80%, color-mix(in srgb, var(--s-accent-2) 38%, transparent), transparent 62%),
+        linear-gradient(135deg, color-mix(in srgb, var(--s-accent) 14%, #06090F) 0%, color-mix(in srgb, var(--s-accent) 26%, #0A0E1A) 52%, #06090F 100%);
     }
     .bleed-scrim {
       position: absolute; inset: 0; z-index: 1;
@@ -931,7 +938,6 @@
     .bleed-content .kicker::before { background: var(--s-accent); }
     .bleed-content .headline { color: #FFFFFF; font-size: 62px; text-shadow: 0 6px 28px rgba(0, 0, 0, 0.4); }
     .bleed-caption { margin: 20px 0 0; font-size: 24px; color: rgba(240, 244, 255, 0.88); font-weight: 400; max-width: 780px; }
-    .bleed-hint { position: absolute; top: 32px; right: 40px; z-index: 2; padding: 8px 16px; border-radius: 999px; background: rgba(10, 15, 31, 0.62); border: 1px solid rgba(255, 255, 255, 0.22); color: rgba(235, 240, 255, 0.88); font-size: 14px; backdrop-filter: blur(8px); }
 
     .layout-timeline { justify-content: flex-start; padding-top: 66px; }
     .layout-timeline .headline { font-size: 48px; margin-bottom: 54px; max-width: 960px; }
@@ -1087,6 +1093,10 @@
       padding: 58px 76px 64px;
     }
     .layout-custom_visual .kicker { margin-bottom: 14px; }
+    /* Sans schéma : slide typographique centrée verticalement, points alignés à gauche. */
+    .layout-custom_visual:has(.custom-text-only), .layout-custom_visual:not(:has(.custom-svg-wrap)) { justify-content: center; }
+    .layout-custom_visual:not(:has(.custom-svg-wrap)) .headline { font-size: 56px; }
+    .custom-text-only { justify-content: flex-start; margin-top: 12px; }
     .layout-custom_visual .headline { font-size: 44px; margin-bottom: 20px; max-width: 1020px; }
     .custom-svg-wrap {
       flex: 1;
@@ -1532,7 +1542,9 @@
             </div>
 
           {% elif slide.layout == "split_visual" %}
-            <div class="split-grid">
+            {% set has_media = slide.image_data or slide.diagram_code or slide.svg_graphic %}
+            {# Sans image ni schéma, la slide devient typographique : jamais d'emplacement vide dans le deck. #}
+            <div class="split-grid{% if not has_media %} is-text-only{% endif %}">
               <div class="split-copy">
                 {% if slide.kicker %}<div class="kicker" data-morph-role="kicker">{{ slide.kicker }}</div>{% endif %}
                 <h2 class="headline" data-morph-role="headline">{{ slide.headline }}</h2>
@@ -1544,28 +1556,24 @@
                 </ul>
                 {% endif %}
               </div>
-              {% set has_media = slide.image_data or slide.diagram_code or slide.svg_graphic %}
+              {% if has_media %}
               <div
-                class="visual-frame{% if has_media %} is-zoomable{% endif %}"
+                class="visual-frame is-zoomable"
                 data-morph-role="visual"
                 data-zoom-caption="{{ slide.headline }}"
               >
                 {% if slide.image_data %}
                 <img src="{{ slide.image_data }}" alt="{{ slide.image_query or slide.headline }}" />
-                <span class="visual-zoom-hint">Cliquer pour zoomer</span>
+                <span class="visual-zoom-hint">{{ "Click to zoom" if is_en else "Cliquer pour zoomer" }}</span>
                 {% elif slide.svg_graphic %}
                 <div class="diagram-stage">{{ slide.svg_graphic | safe }}</div>
-                <span class="visual-zoom-hint">Cliquer pour zoomer</span>
+                <span class="visual-zoom-hint">{{ "Click to zoom" if is_en else "Cliquer pour zoomer" }}</span>
                 {% elif slide.diagram_code %}
                 <div class="diagram-stage mermaid-live" data-mermaid-idx="{{ loop.index0 }}"></div>
-                <span class="visual-zoom-hint">Cliquer pour zoomer</span>
-                {% else %}
-                <div class="visual-placeholder">
-                  <span class="visual-placeholder-badge">Visuel suggéré</span>
-                  <p class="visual-placeholder-query">{{ slide.image_query or "Ajoutez une image ou un schéma Mermaid depuis SlideForge." }}</p>
-                </div>
+                <span class="visual-zoom-hint">{{ "Click to zoom" if is_en else "Cliquer pour zoomer" }}</span>
                 {% endif %}
               </div>
+              {% endif %}
             </div>
 
           {% elif slide.layout == "full_bleed_image" %}
@@ -1573,9 +1581,6 @@
             <img class="bleed-bg" src="{{ slide.image_data }}" alt="{{ slide.image_query or slide.headline }}" />
             {% else %}
             <div class="bleed-fallback"></div>
-            {% if slide.image_query %}
-            <div class="bleed-hint">Visuel suggéré : {{ slide.image_query }}</div>
-            {% endif %}
             {% endif %}
             <div class="bleed-scrim"></div>
             <div class="bleed-content">
@@ -1712,24 +1717,27 @@
             {% if slide.kicker %}<div class="kicker" data-morph-role="kicker">{{ slide.kicker }}</div>{% endif %}
             <h2 class="headline" data-morph-role="headline">{{ slide.headline }}</h2>
             {% set has_custom = slide.custom_svg or slide.image_data %}
+            {% if has_custom %}
             <div
-              class="custom-svg-wrap{% if has_custom %} is-zoomable{% endif %}"
+              class="custom-svg-wrap is-zoomable"
               data-morph-role="visual"
               data-zoom-caption="{{ slide.headline }}"
             >
               {% if slide.custom_svg %}
                 {{ slide.custom_svg | safe }}
-                <span class="visual-zoom-hint">Cliquer pour zoomer</span>
+                <span class="visual-zoom-hint">{{ "Click to zoom" if is_en else "Cliquer pour zoomer" }}</span>
               {% elif slide.image_data %}
                 <img src="{{ slide.image_data }}" alt="{{ slide.image_prompt or slide.headline }}" />
-                <span class="visual-zoom-hint">Cliquer pour zoomer</span>
-              {% else %}
-                <div class="custom-prompt-placeholder">
-                  <span class="visual-placeholder-badge">Visuel sur mesure</span>
-                  <p class="custom-prompt-text">{{ slide.image_prompt or slide.image_query or "Ajoutez un SVG sur mesure ou une illustration depuis SlideForge." }}</p>
-                </div>
+                <span class="visual-zoom-hint">{{ "Click to zoom" if is_en else "Cliquer pour zoomer" }}</span>
               {% endif %}
             </div>
+            {% elif slide.body_items %}
+            <div class="takeaway-pills custom-text-only spotlight-group">
+              {% for item in slide.body_items %}
+              <div class="takeaway-pill interactive-card reveal-item">{{ item }}</div>
+              {% endfor %}
+            </div>
+            {% endif %}
 
           {% else %}
             {% if slide.kicker %}<div class="kicker" data-morph-role="kicker">{{ slide.kicker }}</div>{% endif %}
