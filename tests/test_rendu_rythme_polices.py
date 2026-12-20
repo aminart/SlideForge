@@ -86,3 +86,14 @@ def test_theme_dominant_ponctue_par_les_slides_fortes():
 def test_storyboard_refuse_un_mode_de_theme_inconnu():
     r = client.post("/api/storyboard", json={"markdown": "# x", "theme_mode": "sepia"})
     assert r.status_code == 422
+
+
+def test_deck_rejoue_l_apercu_sur_demande_et_garde_son_echelle():
+    html = client.post(
+        "/api/render", json={"title": "Aperçu", "slides": [{"layout": "takeaway", "theme": "dark", "headline": "x"}]}
+    ).text
+    assert 'e.data.type !== "slideforge-apercu"' in html
+    assert "e.source !== window.parent" in html
+    assert "body.is-apercu .hud" in html
+    # La scène 16:9 ne doit pas être rétrécie par le flex dans une fenêtre étroite.
+    assert "flex: none;\n      width: var(--stage-w);" in html

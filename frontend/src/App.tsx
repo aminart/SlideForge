@@ -1628,6 +1628,41 @@ const AtelierSlideForge: React.FC<{
 
   const slideActive = storyboard?.slides[slideActiveIdx] ?? null;
 
+  // Aperçu animé (panneau Apparence) : la slide précédente puis la slide active, rendues comme le vrai deck, pour
+  // voir la transition et l'apparition des points à chaque changement de réglage.
+  const [apercuHtml, setApercuHtml] = React.useState("");
+  const apercuFrameRef = React.useRef<HTMLIFrameElement | null>(null);
+  const rejouerApercu = React.useCallback(() => {
+    apercuFrameRef.current?.contentWindow?.postMessage({ type: "slideforge-apercu" }, "*");
+  }, []);
+  React.useEffect(() => {
+    if (!apparenceOuverte || !storyboard || storyboard.slides.length === 0) return;
+    const idx = slideActiveIdx;
+    const paire =
+      idx > 0
+        ? storyboard.slides.slice(idx - 1, idx + 1)
+        : storyboard.slides.slice(0, Math.min(2, storyboard.slides.length));
+    const mini: StoryboardUI = { ...storyboard, slides: paire.map((sl) => ({ ...sl, is_appendix: false })) };
+    const controleur = new AbortController();
+    const minuteur = window.setTimeout(async () => {
+      try {
+        const rep = await fetch("/api/render", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(construirePayloadRendu(mini)),
+          signal: controleur.signal,
+        });
+        if (rep.ok) setApercuHtml(await rep.text());
+      } catch {
+        // Aperçu facultatif : une erreur ne doit jamais gêner l'édition
+      }
+    }, 400);
+    return () => {
+      window.clearTimeout(minuteur);
+      controleur.abort();
+    };
+  }, [apparenceOuverte, storyboard, slideActiveIdx, construirePayloadRendu]);
+
   const slidesPrincipales = React.useMemo(
     () => (storyboard ? storyboard.slides.filter((s) => !s.is_appendix) : []),
     [storyboard],
@@ -2507,7 +2542,35 @@ const AtelierSlideForge: React.FC<{
                   </button>
                 </div>
 
-                <div className="flex flex-col gap-2.5">
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-ink">{t.ui.animPreview}</span>
+                    <button
+                      type="button"
+                      className="nn-btn nn-btn-secondary h-8 px-3 text-[13px]"
+                      disabled={!apercuHtml}
+                      onClick={rejouerApercu}
+                    >
+                      {t.ui.animReplay}
+                    </button>
+                  </div>
+                  <div className="aspect-video w-full overflow-hidden rounded-md border border-line bg-surface-2">
+                    {apercuHtml && (
+                      <iframe
+                        ref={apercuFrameRef}
+                        title={t.ui.animPreview}
+                        srcDoc={apercuHtml}
+                        sandbox="allow-scripts"
+                        tabIndex={-1}
+                        className="pointer-events-none block h-full w-full border-0"
+                        onLoad={rejouerApercu}
+                      />
+                    )}
+                  </div>
+                  <span className="text-[13px] text-ink-subtle">{t.ui.animPreviewHelp}</span>
+                </div>
+
+                <div className="flex flex-col gap-2.5 border-t border-line pt-4">
                   <span className="text-sm font-bold text-ink">{t.ui.palette}</span>
                   <div className="grid grid-cols-2 gap-x-3 gap-y-3.5">
                     {STYLES_DECK.map((s) => {
