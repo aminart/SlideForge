@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unicodedata
 import uuid
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 from typing import Any, Literal
@@ -144,27 +145,98 @@ LAYOUTS_ORDRE: tuple[SlideLayout, ...] = (
 LAYOUTS_VALIDES = set(LAYOUTS_ORDRE)
 
 
+SVG_NS = "http://www.w3.org/2000/svg"
+XLINK_NS = "http://www.w3.org/1999/xlink"
+ET.register_namespace("", SVG_NS)
+ET.register_namespace("xlink", XLINK_NS)
+
+# Liste blanche : tout ce qui n'y figure pas est retiré (balises, attributs), au lieu de chercher le mal par regex.
+SVG_BALISES_AUTORISEES = {
+    "svg", "g", "defs", "title", "desc", "symbol", "use", "path", "rect", "circle", "ellipse", "line",
+    "polyline", "polygon", "text", "tspan", "textPath", "linearGradient", "radialGradient", "stop", "clipPath",
+    "mask", "marker", "pattern", "filter", "feGaussianBlur", "feOffset", "feMerge", "feMergeNode", "feBlend",
+    "feColorMatrix", "feFlood", "feComposite", "feDropShadow",
+}
+SVG_ATTRIBUTS_AUTORISES = {
+    "id", "class", "style", "viewBox", "preserveAspectRatio", "width", "height", "x", "y", "x1", "y1", "x2", "y2",
+    "cx", "cy", "r", "rx", "ry", "fx", "fy", "d", "points", "pathLength", "transform", "fill", "fill-opacity",
+    "fill-rule", "clip-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap", "stroke-linejoin",
+    "stroke-dasharray", "stroke-dashoffset", "stroke-miterlimit", "opacity", "color", "clip-path", "mask",
+    "filter", "marker-start", "marker-mid", "marker-end", "font-family", "font-size", "font-weight",
+    "font-style", "letter-spacing", "text-anchor", "dominant-baseline", "alignment-baseline", "dx", "dy",
+    "rotate", "textLength", "lengthAdjust", "startOffset", "offset", "stop-color", "stop-opacity",
+    "gradientUnits", "gradientTransform", "spreadMethod", "patternUnits", "patternContentUnits",
+    "patternTransform", "clipPathUnits", "maskUnits", "maskContentUnits", "markerWidth", "markerHeight",
+    "markerUnits", "refX", "refY", "orient", "visibility", "display", "vector-effect", "shape-rendering",
+    "stdDeviation", "in", "in2", "result", "mode", "type", "values", "operator", "k1", "k2", "k3", "k4",
+    "flood-color", "flood-opacity", "filterUnits", "primitiveUnits", "href",
+}
+_SVG_URL = re.compile(r"url\(\s*(['\"]?)(.*?)\1\s*\)", re.IGNORECASE | re.DOTALL)
+_SVG_VALEUR_INTERDITE = re.compile(r"javascript:|vbscript:|data:|expression\s*\(|@import|behavior\s*:", re.IGNORECASE)
+_ENTITES_HTML = {"&nbsp;": "&#160;", "&ndash;": "&#8211;", "&mdash;": "&#8212;", "&hellip;": "&#8230;",
+                 "&laquo;": "&#171;", "&raquo;": "&#187;", "&euro;": "&#8364;", "&times;": "&#215;", "&rarr;": "&#8594;"}
+
+
+def _valeur_svg_sure(valeur: str) -> bool:
+    """Refuse toute valeur qui pourrait exécuter du code ou charger une ressource (sauf url(#id) interne)."""
+    compacte = re.sub(r"[\s\x00-\x1f]+", "", valeur)
+    if _SVG_VALEUR_INTERDITE.search(compacte):
+        return False
+    return all(cible.strip().startswith("#") for _, cible in _SVG_URL.findall(valeur))
+
+
+def _assainir_element_svg(element: ET.Element) -> None:
+    for enfant in list(element):
+        nom = enfant.tag.split("}", 1)[-1] if isinstance(enfant.tag, str) else ""
+        espace = enfant.tag[1:].split("}", 1)[0] if isinstance(enfant.tag, str) and enfant.tag.startswith("{") else SVG_NS
+        if espace != SVG_NS or nom not in SVG_BALISES_AUTORISEES:
+            element.remove(enfant)
+            continue
+        _assainir_element_svg(enfant)
+    for cle in list(element.attrib):
+        valeur = element.attrib[cle]
+        espace, nom = (cle[1:].split("}", 1) if cle.startswith("{") else ("", cle))
+        autorise = (espace == "" and nom in SVG_ATTRIBUTS_AUTORISES) or (espace == XLINK_NS and nom == "href")
+        if nom == "href":
+            # Lien interne uniquement (<use href="#forme">), jamais d'URL ni de lien cliquable.
+            autorise = autorise and valeur.strip().startswith("#")
+        if not autorise or not _valeur_svg_sure(valeur):
+            del element.attrib[cle]
+
+
 def _nettoyer_svg(brut: str, assurer_viewbox: bool = False) -> str | None:
-    """Assainit un SVG autonome (retire scripts, gestionnaires d'événement et ressources externes)."""
+    """Assainit un SVG autonome par liste blanche (balises et attributs connus, aucun script ni ressource externe).
+
+    Le SVG est analysé comme du XML : les entités (ex. « javascript&#58; ») sont décodées avant la vérification,
+    ce qui ferme les contournements possibles avec un simple filtrage par expressions régulières.
+    """
     texte = brut.strip()
     if texte.startswith("```"):
         texte = re.sub(r"^```(?:svg|xml|html)?\s*", "", texte, flags=re.IGNORECASE)
         texte = re.sub(r"\s*```$", "", texte)
-    if "<svg" not in texte.lower() or "</svg>" not in texte.lower():
+    minuscule = texte.lower()
+    if "<svg" not in minuscule or "</svg>" not in minuscule:
         return None
-    debut = texte.lower().find("<svg")
-    fin = texte.lower().rfind("</svg>") + len("</svg>")
-    svg = texte[debut:fin]
-    svg = re.sub(r"<\s*(script|foreignobject|iframe|object|embed|style)[^>]*>.*?<\s*/\s*\1\s*>", "", svg, flags=re.IGNORECASE | re.DOTALL)
-    svg = re.sub(r"<\s*(script|foreignobject|iframe|object|embed)[^>]*/?\s*>", "", svg, flags=re.IGNORECASE)
-    svg = re.sub(r"\son[a-z]+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", "", svg, flags=re.IGNORECASE)
-    svg = re.sub(r"javascript\s*:", "", svg, flags=re.IGNORECASE)
-    # Supprime toute référence externe (http://, https://, //) dans href / xlink:href / url(...)
-    svg = re.sub(r'\s(?:xlink:)?href\s*=\s*["\']\s*(?:https?:)?//[^"\']*["\']', "", svg, flags=re.IGNORECASE)
-    svg = re.sub(r"url\(\s*['\"]?\s*(?:https?:)?//[^)]+\)", "none", svg, flags=re.IGNORECASE)
-    if assurer_viewbox and "viewbox=" not in svg[:260].lower():
-        svg = re.sub(r"<svg\b", '<svg viewBox="0 0 800 450"', svg, count=1, flags=re.IGNORECASE)
-    return svg.strip() or None
+    svg = texte[minuscule.find("<svg") : minuscule.rfind("</svg>") + len("</svg>")]
+    if "<!doctype" in svg.lower() or "<!entity" in svg.lower():
+        return None
+    for entite, numerique in _ENTITES_HTML.items():
+        svg = svg.replace(entite, numerique)
+    # Les modèles d'IA oublient souvent l'espace de noms : on l'ajoute pour que l'analyse XML aboutisse.
+    if not re.match(r"<svg\b[^>]*\sxmlns\s*=", svg, flags=re.IGNORECASE):
+        svg = re.sub(r"<svg\b", f'<svg xmlns="{SVG_NS}"', svg, count=1, flags=re.IGNORECASE)
+    if "xlink:" in svg and "xmlns:xlink" not in svg:
+        svg = re.sub(r"<svg\b", f'<svg xmlns:xlink="{XLINK_NS}"', svg, count=1, flags=re.IGNORECASE)
+    try:
+        racine = ET.fromstring(svg)
+    except ET.ParseError:
+        return None
+    if racine.tag != f"{{{SVG_NS}}}svg":
+        return None
+    _assainir_element_svg(racine)
+    if assurer_viewbox and "viewBox" not in racine.attrib:
+        racine.set("viewBox", "0 0 800 450")
+    return ET.tostring(racine, encoding="unicode", short_empty_elements=True).strip() or None
 
 
 def _estimer_secondes_slide(notes: str, headline: str = "") -> int:

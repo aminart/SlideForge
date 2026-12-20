@@ -2,6 +2,12 @@
 
 ## [Non publié]
 
+### Sécurité
+
+- Les schémas SVG libres (écrits par l'IA ou collés à la main) sont assainis par liste blanche : analyse XML côté
+  serveur, DOMPurify dans l'interface. Les liens, scripts et ressources externes ne passent plus, même masqués par
+  des entités (ex. `javascript&#58;`), ce que le filtrage par expressions régulières laissait passer.
+
 ### Modifié
 
 - `studiodock_ia` n'est plus copié dans l'app : il vient du paquet partagé `studiodock-contrat` (Studio Dock).

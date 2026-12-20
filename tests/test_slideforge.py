@@ -789,3 +789,45 @@ def test_crud_historique_presentations(monkeypatch, tmp_path):
 
 
 
+
+
+def test_nettoyer_svg_liste_blanche_ferme_les_contournements():
+    nettoyer = backend_main._nettoyer_svg
+    # Lien javascript: masqué par une entité : l'ancienne version par regex le laissait passer.
+    sortie = nettoyer('<svg><a href="javascript&#58;alert(1)"><text>x</text></a><rect width="5" height="5"/></svg>')
+    assert sortie is not None
+    assert "javascript" not in sortie.lower()
+    assert "<rect" in sortie
+    # Animation qui réécrit un lien, image en data:, style et gestionnaires d'événement
+    sortie = nettoyer(
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<animate attributeName="href" values="jav&#x61;script:alert(1)"/>'
+        '<image href="data:image/svg+xml,x"/>'
+        '<style>@import url(https://evil.example/x.css)</style>'
+        '<rect fill="url(https://evil.example/p.svg)" stroke="url(#degrade)" onload="x()" width="2" height="2"/>'
+        '</svg>'
+    )
+    assert sortie is not None
+    for interdit in ("animate", "<image", "<style", "evil.example", "onload", "javascript"):
+        assert interdit not in sortie
+    assert 'stroke="url(#degrade)"' in sortie
+    # Entité XML déclarée (attaque « billion laughs ») : refusé
+    assert nettoyer('<!DOCTYPE svg [<!ENTITY a "aaaa">]><svg>&a;</svg>') is None
+    # SVG mal formé : refusé plutôt que rendu à moitié
+    assert nettoyer("<svg><rect></svg>") is None
+
+
+def test_nettoyer_svg_garde_un_schema_normal():
+    svg = (
+        '<svg viewBox="0 0 800 450" xmlns="http://www.w3.org/2000/svg">'
+        '<defs><linearGradient id="g"><stop offset="0" stop-color="var(--accent)"/></linearGradient></defs>'
+        '<rect x="10" y="10" width="200" height="100" rx="12" fill="url(#g)" stroke="var(--muted)"/>'
+        '<text x="110" y="60" text-anchor="middle" fill="currentColor" font-size="20">Coûts &amp; délais&nbsp;→</text>'
+        "</svg>"
+    )
+    sortie = backend_main._nettoyer_svg(svg)
+    assert sortie is not None
+    assert 'fill="url(#g)"' in sortie
+    assert 'stop-color="var(--accent)"' in sortie
+    assert "Coûts &amp; délais" in sortie
+    assert 'viewBox="0 0 800 450"' in sortie
