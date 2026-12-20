@@ -78,6 +78,9 @@ export interface Slide {
   target_percent?: number | null;
   is_appendix?: boolean;
   speaker_notes: string;
+  act?: string;
+  // Points à vérifier signalés par la relecture automatique (chiffre absent du document, slide chargée…)
+  alerts?: string[];
 }
 
 interface SlideCanvasProps {
