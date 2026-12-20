@@ -4,6 +4,10 @@
 
 ### Ajouté
 
+- Écran : choix « Sombre et clair » dans « Plus d'options » (par chapitres, ou surtout sombre / surtout clair) ;
+  dans l'Atelier, les points à vérifier de chaque slide (avec « C'est vérifié »), le message central et l'action
+  attendue ; un message indique combien de slides la relecture automatique a corrigées. La reformulation envoie le
+  document pour revérifier les chiffres.
 - Storyboard en trois passes : l'IA écrit d'abord l'histoire (message central, action attendue, un titre-affirmation
   par slide), puis les slides, puis les relit comme un directeur artistique et corrige ce qui doit l'être.
 - Alertes par slide (`alerts`) : chiffre introuvable dans le document, slide trop chargée, titre trop long, layout
