@@ -104,7 +104,7 @@ export const DICT = {
       monochrome: { label: "Bold Contrast", description: "Noir/blanc pur & accent rouge vermillon" },
       emerald: { label: "Émeraude Impact", description: "Vert profond, menthe claire & teintes impact" },
       cyber: { label: "Néon Studio", description: "Obsidienne, violet électrique & cyan" },
-      corporate: { label: "Couleurs de marque", description: "Palette sobre avec couleur de marque personnalisée" },
+      corporate: { label: "Sobre", description: "Palette sobre avec couleur de marque personnalisée" },
     } as Record<DeckStyle, { label: string; description: string }>,
     transitions: {
       morph: "Morphing fluide (mots-clés)",
@@ -546,7 +546,7 @@ export const DICT = {
       monochrome: { label: "Bold Contrast", description: "Pure black/white & vermilion accent" },
       emerald: { label: "Emerald Impact", description: "Deep forest green, mint & clean contrast" },
       cyber: { label: "Neon Studio", description: "Obsidian dark, electric purple & cyan" },
-      corporate: { label: "Brand colors", description: "Clean palette with custom brand accent" },
+      corporate: { label: "Minimal", description: "Clean palette with custom brand accent" },
     } as Record<DeckStyle, { label: string; description: string }>,
     transitions: {
       morph: "Smooth Morph (keywords)",
