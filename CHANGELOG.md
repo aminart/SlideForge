@@ -8,6 +8,12 @@
   serveur, DOMPurify dans l'interface. Les liens, scripts et ressources externes ne passent plus, même masqués par
   des entités (ex. `javascript&#58;`), ce que le filtrage par expressions régulières laissait passer.
 
+### Corrigé
+
+- L'exe garde l'historique et les thèmes personnalisés d'une session à l'autre : ils sont enregistrés dans le
+  dossier de l'utilisateur (Windows : `%APPDATA%\SlideForge` ; Mac : `~/Library/Application Support/SlideForge`)
+  au lieu du dossier temporaire de l'exe, effacé à sa fermeture.
+
 ### Modifié
 
 - `studiodock_ia` n'est plus copié dans l'app : il vient du paquet partagé `studiodock-contrat` (Studio Dock).
