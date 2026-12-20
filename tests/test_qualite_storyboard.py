@@ -224,3 +224,12 @@ def test_reformulation_recalcule_les_alertes_avec_le_document(monkeypatch):
 
     sans_source = client.post("/api/slide/rewrite", json={"slide": slide, "instruction": "Plus percutant"})
     assert sans_source.json()["alerts"] == []
+
+
+def test_storyboard_theme_dominant_garde_apres_relecture(monkeypatch):
+    _brancher_ia(monkeypatch, {"scénariste": PLAN, "directeur artistique et éditeur": RELECTURE,
+                               "directeur de création": SLIDES})
+    r = client.post("/api/storyboard", json={"markdown": DOCUMENT, "include_appendix": False, "theme_mode": "dark"})
+    assert r.status_code == 200, r.text
+    # Dominant sombre ; le chiffre clé et la conclusion en clair.
+    assert [s["theme"] for s in r.json()["slides"]] == ["dark", "light", "dark", "light"]

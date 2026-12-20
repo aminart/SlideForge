@@ -74,7 +74,7 @@ def test_storyboard_avec_ia_et_normalisation(monkeypatch):
             },
             {
                 "layout": "big_stat",
-                "theme": "dark",  # doit être basculé en light
+                "theme": "dark",  # sans actes : le thème choisi par l'IA est gardé
                 "kicker": "Impact",
                 "headline": "de temps gagné chaque semaine",
                 "body_items": ["Mesure interne"],
@@ -84,7 +84,7 @@ def test_storyboard_avec_ia_et_normalisation(monkeypatch):
             },
             {
                 "layout": "big_stat",  # doublon consécutif -> doit changer
-                "theme": "light",  # doit basculer en dark
+                "theme": "light",
                 "kicker": "Méthode",
                 "headline": "Trois leviers immédiats",
                 "body_items": ["Clarté : moins de réunions", "Vitesse : cycles courts", "Qualité : tests auto"],
@@ -125,8 +125,8 @@ def test_storyboard_avec_ia_et_normalisation(monkeypatch):
     assert board["title"] == "Cap Produit 2026"
     slides = board["slides"]
     assert len(slides) == 3
-    # Vérifie l'alternance dark/light et l'absence de doublon de layout
-    assert [s["theme"] for s in slides] == ["dark", "light", "dark"]
+    # Plus d'alternance forcée : sans actes, les thèmes de l'IA restent ; pas de doublon de layout
+    assert [s["theme"] for s in slides] == ["dark", "dark", "light"]
     assert slides[1]["layout"] != slides[2]["layout"]
 
 

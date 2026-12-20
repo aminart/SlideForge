@@ -197,7 +197,7 @@ const STYLES_DECK: { value: DeckStyle; label: string; description: string }[] = 
   { value: "monochrome", label: "Bold Contrast", description: "Noir/blanc pur & accent rouge vermillon" },
   { value: "emerald", label: "Émeraude Impact", description: "Vert profond, menthe claire & teintes impact" },
   { value: "cyber", label: "Néon Studio", description: "Obsidienne, violet électrique & cyan" },
-  { value: "corporate", label: "Charte Entreprise", description: "Palette sobre avec couleur de marque personnalisée" },
+  { value: "corporate", label: "Sobre", description: "Palette sobre avec couleur de marque personnalisée" },
 ];
 
 const TRANSITIONS_DECK: { value: DeckTransition; label: string }[] = [

@@ -8,6 +8,11 @@
   par slide), puis les slides, puis les relit comme un directeur artistique et corrige ce qui doit l'être.
 - Alertes par slide (`alerts`) : chiffre introuvable dans le document, slide trop chargée, titre trop long, layout
   incomplet. Aussi recalculées après une reformulation si le document est envoyé (`source_markdown`).
+- Le deck exporté réduit tout seul le texte trop long (titres d'abord, puis texte courant) pour qu'il tienne dans
+  la slide, au lieu de le couper.
+- Polices intégrées au deck (Inter, Roboto Mono, Source Serif 4, Space Grotesk ; licence OFL) : même rendu sur
+  tous les ordinateurs, même hors ligne. Titres en Source Serif 4 pour le style Éditorial, en Space Grotesk pour
+  Cyber.
 
 ### Sécurité
 
@@ -25,6 +30,11 @@
 
 ### Modifié
 
+- Rythme sombre / clair par actes (situation, tension, résolution, conclusion) au lieu d'une alternance forcée à
+  chaque slide ; une série de plus de 3 slides du même thème est cassée ; annexes Q&A en clair.
+- `/api/storyboard` accepte `theme_mode` : `auto` (par actes), ou `dark` / `light` pour un thème dominant, l'autre
+  thème étant réservé aux slides fortes (chiffre clé, citation, jauge, conclusion).
+- Le style « Charte Entreprise » s'appelle désormais « Sobre » (« Minimal » en anglais).
 - Icône définitive de SlideForge (teinte « encre ») : une slide et une étincelle ambre, dans le style de la suite.
   Remplace l'icône provisoire du modèle (`.svg`, `.ico`, `.icns`, favicon et en-tête).
 - `studiodock_ia` n'est plus copié dans l'app : il vient du paquet partagé `studiodock-contrat` (Studio Dock).
