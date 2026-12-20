@@ -789,3 +789,27 @@ def test_crud_historique_presentations(monkeypatch, tmp_path):
 
 
 
+
+
+def test_dossier_donnees_exe_hors_du_dossier_temporaire(monkeypatch, tmp_path):
+    """L'exe (onefile) ne doit pas écrire dans son dossier de décompression, effacé à la fermeture."""
+    monkeypatch.delenv("SLIDEFORGE_DATA_DIR", raising=False)
+    monkeypatch.delenv("SLIDEFORGE_HISTORY_FILE", raising=False)
+    monkeypatch.delenv("SLIDEFORGE_THEMES_FILE", raising=False)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "meipass"), raising=False)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
+
+    assert backend_main._fichier_historique() == tmp_path / "roaming" / "SlideForge" / "history.json"
+    assert backend_main._fichier_themes_personnalises() == tmp_path / "roaming" / "SlideForge" / "custom_themes.json"
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "maison")
+    assert backend_main._dossier_donnees() == tmp_path / "maison" / "Library" / "Application Support" / "SlideForge"
+
+
+def test_dossier_donnees_surcharge(monkeypatch, tmp_path):
+    monkeypatch.delenv("SLIDEFORGE_HISTORY_FILE", raising=False)
+    monkeypatch.setenv("SLIDEFORGE_DATA_DIR", str(tmp_path))
+    assert backend_main._fichier_historique() == tmp_path / "history.json"
