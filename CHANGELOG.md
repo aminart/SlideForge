@@ -2,6 +2,18 @@
 
 ## [Non publié]
 
+### Ajouté
+
+- Storyboard en trois passes : l'IA écrit d'abord l'histoire (message central, action attendue, un titre-affirmation
+  par slide), puis les slides, puis les relit comme un directeur artistique et corrige ce qui doit l'être.
+- Alertes par slide (`alerts`) : chiffre introuvable dans le document, slide trop chargée, titre trop long, layout
+  incomplet. Aussi recalculées après une reformulation si le document est envoyé (`source_markdown`).
+
+### Corrigé
+
+- Plus aucune valeur d'exemple dans un deck : un graphique sans données passe à un layout textuel, et le rendu
+  affiche « Données à ajouter » au lieu de barres, courbe, jauge ou « 100 % » inventés.
+
 ### Modifié
 
 - `studiodock_ia` n'est plus copié dans l'app : il vient du paquet partagé `studiodock-contrat` (Studio Dock).
