@@ -1,3 +1,4 @@
+import DOMPurify from "dompurify";
 import React from "react";
 import { useLang } from "./i18n";
 import { renderMermaidToSvg } from "./mermaidSvg";
@@ -91,18 +92,36 @@ interface SlideCanvasProps {
   onOverflowChange?: (overflow: boolean) => void;
 }
 
+// Les SVG libres (écrits par l'IA ou collés par l'utilisateur) passent par DOMPurify (liste blanche, profil SVG)
+// avant d'être injectés : pas de script, de lien cliquable ni de ressource externe ; seules les références
+// internes (#id, url(#id)) sont gardées.
+const URL_CSS = /url\(\s*(['"]?)(.*?)\1\s*\)/gi;
+DOMPurify.addHook("uponSanitizeAttribute", (_noeud, data) => {
+  const valeur = data.attrValue ?? "";
+  if ((data.attrName === "href" || data.attrName === "xlink:href") && !valeur.trim().startsWith("#")) {
+    data.keepAttr = false;
+    return;
+  }
+  for (const [, , cible] of valeur.matchAll(URL_CSS)) {
+    if (!cible.trim().startsWith("#")) {
+      data.keepAttr = false;
+      return;
+    }
+  }
+  if (/javascript:|vbscript:|data:|expression\s*\(|@import/i.test(valeur.replace(/[\s\u0000-\u001f]+/g, ""))) {
+    data.keepAttr = false;
+  }
+});
+
 const nettoyerSvgClient = (brut: string): string => {
   const txt = brut.trim();
   const start = txt.toLowerCase().indexOf("<svg");
   const end = txt.toLowerCase().lastIndexOf("</svg>");
   if (start === -1 || end === -1) return "";
-  return txt
-    .slice(start, end + 6)
-    .replace(/<\s*(script|foreignobject|iframe|object|embed|style)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
-    .replace(/<\s*(script|foreignobject|iframe|object|embed)[^>]*\/?\s*>/gi, "")
-    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/javascript\s*:/gi, "")
-    .replace(/\s(?:xlink:)?href\s*=\s*["']\s*(?:https?:)?\/\/[^"']*["']/gi, "");
+  return DOMPurify.sanitize(txt.slice(start, end + 6), {
+    USE_PROFILES: { svg: true, svgFilters: true },
+    FORBID_TAGS: ["a", "image", "style", "foreignObject", "animate", "animateMotion", "animateTransform", "set"],
+  });
 };
 
 const lireImageEnBase64 = (fichier: File, messageInvalide: string): Promise<string> =>

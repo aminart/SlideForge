@@ -15,8 +15,7 @@ import {
 } from "./SlideCanvas";
 
 type Page = "atelier" | "historique" | "a-propos";
-type Etape = 1 | 2 | 3;
-type ModeVue = "grille" | "focus";
+type Etape = 1 | 2;
 type AudiencePreset = "direction" | "equipe" | "client";
 type DurationMinutes = 5 | 15 | 30;
 
@@ -326,15 +325,6 @@ const pageDepuisAdresse = (): Page => {
   return "atelier";
 };
 
-const compterMotsVisibles = (slide: Slide): number => {
-  const morceaux = [slide.kicker, slide.headline, slide.stat ?? "", ...slide.body_items];
-  return morceaux
-    .join(" ")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean).length;
-};
-
 const estimerSecondesSlide = (slide: Slide): number => {
   const motsNotes = (slide.speaker_notes || "").trim().split(/\s+/).filter(Boolean).length;
   if (motsNotes === 0) {
@@ -582,7 +572,9 @@ const AtelierSlideForge: React.FC<{
   const [markdown, setMarkdown] = React.useState("");
   const [extractionInfo, setExtractionInfo] = React.useState<ExtractionInfo | null>(null);
   const [galerieImages, setGalerieImages] = React.useState<ImageExtrait[]>([]);
-  const [galerieOuverte, setGalerieOuverte] = React.useState(true);
+  const [galerieOuverte, setGalerieOuverte] = React.useState(false);
+  const [texteSourceVisible, setTexteSourceVisible] = React.useState(false);
+  const [optionsOuvertes, setOptionsOuvertes] = React.useState(false);
   const [titreSouhaite, setTitreSouhaite] = React.useState("");
   const [audiencePreset, setAudiencePreset] = React.useState<AudiencePreset>("direction");
   const [publicCible, setPublicCible] = React.useState("");
@@ -602,7 +594,6 @@ const AtelierSlideForge: React.FC<{
   const [customAccent, setCustomAccent] = React.useState<string>(() => lireCouleurPrimaireNightNavy());
   const [deckTransition, setDeckTransition] = React.useState<DeckTransition>("morph");
   const [progressiveReveal, setProgressiveReveal] = React.useState<boolean>(true);
-  const [modeVue, setModeVue] = React.useState<ModeVue>("grille");
   const [slideActiveUid, setSlideActiveUid] = React.useState<string | null>(null);
 
   // Thèmes personnalisés locaux (GET / POST / DELETE /api/themes)
@@ -612,8 +603,6 @@ const AtelierSlideForge: React.FC<{
   const [themeBrouillon, setThemeBrouillon] = React.useState<CustomTheme | null>(null);
   const [sauvegardeThemeEnCours, setSauvegardeThemeEnCours] = React.useState(false);
   const [suppressionThemeId, setSuppressionThemeId] = React.useState<string | null>(null);
-  const [synchroApercuEnCours, setSynchroApercuEnCours] = React.useState(false);
-  const apercuAbortRef = React.useRef<AbortController | null>(null);
 
   const themePersonnaliseActif = React.useMemo<CustomTheme | null>(() => {
     if (editeurThemeOuvert && themeBrouillon) return themeBrouillon;
@@ -748,8 +737,10 @@ const AtelierSlideForge: React.FC<{
   const [consigneReformulation, setConsigneReformulation] = React.useState("");
   const [reformulationEnCoursUid, setReformulationEnCoursUid] = React.useState<string | null>(null);
 
-  // Étape 3 : HTML autonome généré
+  // Présentation plein écran (HTML autonome rendu par le serveur)
   const [htmlDeck, setHtmlDeck] = React.useState<string>("");
+  const [presentationOuverte, setPresentationOuverte] = React.useState(false);
+  const pleinEcranDemandeRef = React.useRef(false);
 
   // États réseau, annulation (AbortController) & feedback/Undo toast
   const [extractionEnCours, setExtractionEnCours] = React.useState(false);
@@ -760,7 +751,6 @@ const AtelierSlideForge: React.FC<{
 
   const inputDocumentRef = React.useRef<HTMLInputElement | null>(null);
   const inputProjetRef = React.useRef<HTMLInputElement | null>(null);
-  const iframeApercuRef = React.useRef<HTMLIFrameElement | null>(null);
   const abortRef = React.useRef<AbortController | null>(null);
 
   // Alerte beforeunload si modifications non sauvegardées
@@ -884,7 +874,7 @@ const AtelierSlideForge: React.FC<{
       const images: ImageExtrait[] = Array.isArray(donnees.images) ? donnees.images : [];
       setMarkdown(donnees.markdown);
       setGalerieImages(images);
-      setGalerieOuverte(images.length > 0);
+      setGalerieOuverte(false);
       setExtractionInfo({
         filename: donnees.filename,
         words: donnees.words,
@@ -938,6 +928,7 @@ const AtelierSlideForge: React.FC<{
         throw new Error(typeof donnees.detail === "string" ? donnees.detail : "Could not generate slides.");
       }
       const board = attacherUids(donnees);
+      ignorerAutoSauvegardeRef.current = true;
       setStoryboard(board);
       setPileUndo([]);
       setPileRedo([]);
@@ -948,7 +939,6 @@ const AtelierSlideForge: React.FC<{
       setCustomSvgOuvert({});
       setDebordements({});
       setReformulationOuverteUid(null);
-      setModeVue("grille");
       setHtmlDeck("");
       setHtmlObsolete(true);
       setModifieNonSauve(true);
@@ -1014,7 +1004,7 @@ const AtelierSlideForge: React.FC<{
       board: StoryboardUI,
       options?: { forcerNouveau?: boolean; afficherToast?: boolean },
     ) => {
-      if (!board || board.slides.length === 0) return;
+      if (!board || board.slides.length === 0) return false;
       try {
         const rep = await fetch("/api/history", {
           method: "POST",
@@ -1038,15 +1028,17 @@ const AtelierSlideForge: React.FC<{
             language: lang,
           }),
         });
-        if (!rep.ok) return;
+        if (!rep.ok) return false;
         const resume = (await rep.json()) as HistorySummary;
         onHistoriqueActifChange(resume.id);
         onHistoriqueModifie();
         if (options?.afficherToast) {
           setToastInfo({ message: t.history.savedToHistoryToast });
         }
+        return true;
       } catch {
         // Silencieux en arrière-plan pour ne jamais bloquer l'édition
+        return false;
       }
     },
     [
@@ -1107,66 +1099,9 @@ const AtelierSlideForge: React.FC<{
     ],
   );
 
-  // Aperçu live en direct dans l'iframe (Étape 3) à chaque modification de thème, langue ou option
-  const cleRenduLive = React.useMemo(
-    () =>
-      JSON.stringify({
-        style: deckStyle,
-        customAccent,
-        transition: deckTransition,
-        progressiveReveal,
-        customTheme: themePersonnaliseActif,
-        lang,
-      }),
-    [deckStyle, customAccent, deckTransition, progressiveReveal, themePersonnaliseActif, lang],
-  );
-  const derniereCleLiveRef = React.useRef<string>("");
-
-  React.useEffect(() => {
-    if (etape !== 3 || !storyboard || storyboard.slides.length === 0) return;
-    if (!htmlDeck) {
-      derniereCleLiveRef.current = cleRenduLive;
-      return;
-    }
-    if (derniereCleLiveRef.current === cleRenduLive) return;
-
-    const timer = window.setTimeout(async () => {
-      apercuAbortRef.current?.abort();
-      const ctrl = new AbortController();
-      apercuAbortRef.current = ctrl;
-      setSynchroApercuEnCours(true);
-      try {
-        const rep = await fetch("/api/render", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: ctrl.signal,
-          body: JSON.stringify(construirePayloadRendu(storyboard)),
-        });
-        if (!rep.ok) return;
-        const html = await rep.text();
-        derniereCleLiveRef.current = cleRenduLive;
-        setHtmlDeck(html);
-        setHtmlObsolete(false);
-      } catch (err) {
-        if (!(err instanceof DOMException && err.name === "AbortError")) {
-          // Ne perturbe pas la saisie en cours
-        }
-      } finally {
-        if (apercuAbortRef.current === ctrl) {
-          apercuAbortRef.current = null;
-          setSynchroApercuEnCours(false);
-        }
-      }
-    }, 220);
-
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [etape, storyboard, htmlDeck, cleRenduLive, construirePayloadRendu]);
-
   const rendreHtml = async (
     board: StoryboardUI | null = storyboard,
-    options?: { telechargerDirect?: boolean; exporterPdf?: boolean },
+    options?: { telechargerDirect?: boolean; exporterPdf?: boolean; presenter?: boolean },
   ) => {
     if (!board || board.slides.length === 0) return;
     setErreur(null);
@@ -1189,7 +1124,6 @@ const AtelierSlideForge: React.FC<{
         throw new Error(message);
       }
       const html = await reponse.text();
-      derniereCleLiveRef.current = cleRenduLive;
       setHtmlDeck(html);
       setHtmlObsolete(false);
       void sauvegarderDansHistorique(board);
@@ -1198,10 +1132,9 @@ const AtelierSlideForge: React.FC<{
       } else if (options?.telechargerDirect) {
         telechargerFichier(html, `${slugifier(board.title)}.html`, "text/html;charset=utf-8");
         setToastInfo({ message: t.messages.htmlDownloaded });
-      } else {
-        setEtape(3);
       }
     } catch (err) {
+      if (options?.presenter) fermerPresentation();
       setErreur(err instanceof Error ? err.message : "Erreur lors du rendu HTML.");
     } finally {
       setRenduEnCours(false);
@@ -1290,6 +1223,7 @@ const AtelierSlideForge: React.FC<{
       }
 
       const board = attacherUids(brutBoard);
+      ignorerAutoSauvegardeRef.current = true;
       setStoryboard(board);
       setPileUndo([]);
       setPileRedo([]);
@@ -1324,7 +1258,6 @@ const AtelierSlideForge: React.FC<{
       setHtmlDeck("");
       setHtmlObsolete(true);
       setModifieNonSauve(false);
-      setModeVue("grille");
       setEtape(2);
       setToastInfo({ message: t.messages.projectOpened(board.title, board.slides.length) });
       void sauvegarderDansHistorique(board, { forcerNouveau: true });
@@ -1521,6 +1454,7 @@ const AtelierSlideForge: React.FC<{
     const { entry, mode } = demandeOuverture;
     const board = attacherUids({ title: entry.title, subtitle: entry.subtitle, slides: entry.slides });
 
+    ignorerAutoSauvegardeRef.current = true;
     setStoryboard(board);
     setPileUndo([]);
     setPileRedo([]);
@@ -1564,13 +1498,13 @@ const AtelierSlideForge: React.FC<{
     setHtmlDeck("");
     setHtmlObsolete(true);
     setModifieNonSauve(false);
-    setModeVue("grille");
     setErreur(null);
     setToastInfo({ message: t.history.reopenedToast(board.title) });
 
+    setEtape(2);
     if (mode === "presenter") {
       // Rend directement avec les paramètres de l'entrée chargée
-      setEtape(3);
+      setPresentationOuverte(true);
       void (async () => {
         setRenduEnCours(true);
         try {
@@ -1604,36 +1538,72 @@ const AtelierSlideForge: React.FC<{
             const html = await rep.text();
             setHtmlDeck(html);
             setHtmlObsolete(false);
+          } else {
+            setPresentationOuverte(false);
           }
+        } catch {
+          setPresentationOuverte(false);
         } finally {
           setRenduEnCours(false);
         }
       })();
-    } else {
-      setEtape(2);
     }
   }, [demandeOuverture, lang, t]);
 
-  const naviguerVersEtape = (cible: Etape) => {
-    if (cible === 3) {
-      if (!storyboard) return;
-      if (!htmlDeck || htmlObsolete) {
-        void rendreHtml(storyboard);
-      } else {
-        setEtape(3);
-      }
-      return;
+  function fermerPresentation() {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
     }
-    if (cible === 2 && !storyboard) return;
-    setEtape(cible);
+    pleinEcranDemandeRef.current = false;
+    setPresentationOuverte(false);
+  }
+
+  // Chaque écran s'ouvre en haut de page
+  React.useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [etape]);
+
+  const presenter = () => {
+    if (!storyboard) return;
+    // Le plein écran doit être demandé pendant le clic, avant le rendu
+    const racine = document.documentElement;
+    if (racine.requestFullscreen && !document.fullscreenElement) {
+      pleinEcranDemandeRef.current = true;
+      racine.requestFullscreen().catch(() => {
+        pleinEcranDemandeRef.current = false;
+      });
+    }
+    setPresentationOuverte(true);
+    if (!htmlDeck || htmlObsolete) void rendreHtml(storyboard, { presenter: true });
   };
 
-  const ouvrirNouvelOnglet = () => {
-    if (!htmlDeck) return;
-    const blob = new Blob([htmlDeck], { type: "text/html;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    window.open(url, "_blank", "noopener,noreferrer");
-  };
+  // Échap (sortie du plein écran) referme la présentation
+  React.useEffect(() => {
+    const suivre = () => {
+      if (!document.fullscreenElement && pleinEcranDemandeRef.current) {
+        pleinEcranDemandeRef.current = false;
+        setPresentationOuverte(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", suivre);
+    return () => document.removeEventListener("fullscreenchange", suivre);
+  }, []);
+
+  // Enregistrement automatique dans l'historique, quelques secondes après la dernière modification
+  const sauvegarderDansHistoriqueRef = React.useRef(sauvegarderDansHistorique);
+  sauvegarderDansHistoriqueRef.current = sauvegarderDansHistorique;
+  const ignorerAutoSauvegardeRef = React.useRef(true);
+  React.useEffect(() => {
+    if (!storyboard) return;
+    if (ignorerAutoSauvegardeRef.current) {
+      ignorerAutoSauvegardeRef.current = false;
+      return;
+    }
+    const minuteur = window.setTimeout(async () => {
+      if (await sauvegarderDansHistoriqueRef.current(storyboard)) setModifieNonSauve(false);
+    }, 2500);
+    return () => window.clearTimeout(minuteur);
+  }, [storyboard, deckStyle, customAccent, selectedCustomThemeId, deckTransition, progressiveReveal]);
 
   const slideActiveIdx = React.useMemo(() => {
     if (!storyboard || storyboard.slides.length === 0) return 0;
@@ -1666,17 +1636,6 @@ const AtelierSlideForge: React.FC<{
     };
   }, [slidesPrincipales, slidesAnnexes, durationMinutes]);
 
-  const etapes: { num: Etape; titre: string; sousTitre: string; actif: boolean }[] = [
-    { num: 1, titre: t.head.step1Title, sousTitre: t.head.step1Sub, actif: true },
-    { num: 2, titre: t.head.step2Title, sousTitre: t.head.step2Sub, actif: storyboard !== null },
-    {
-      num: 3,
-      titre: t.head.step3Title,
-      sousTitre: htmlObsolete && htmlDeck ? t.head.step3SubSync : t.head.step3SubReady,
-      actif: storyboard !== null,
-    },
-  ];
-
   const chargementActif: ModeChargement | null = extractionEnCours
     ? "extraction"
     : storyboardEnCours
@@ -1685,347 +1644,68 @@ const AtelierSlideForge: React.FC<{
         ? "rendu"
         : null;
 
-  const renderCarteGrille = (slide: SlideUI, indexDansGroupe: number, tailleGroupe: number) => {
+  const glisserSlideProps = (uid: string) => ({
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => {
+      e.dataTransfer.setData(MIME_SLIDE_DND, uid);
+      e.dataTransfer.effectAllowed = "move";
+      setSlideGlisseeUid(uid);
+    },
+    onDragOver: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes(MIME_SLIDE_DND)) return;
+      e.preventDefault();
+      setSlideCibleDropUid(uid);
+    },
+    onDrop: (e: React.DragEvent) => {
+      const srcUid = e.dataTransfer.getData(MIME_SLIDE_DND);
+      if (!srcUid) return;
+      e.preventDefault();
+      setSlideGlisseeUid(null);
+      setSlideCibleDropUid(null);
+      reordonnerParUid(srcUid, uid);
+    },
+    onDragEnd: () => {
+      setSlideGlisseeUid(null);
+      setSlideCibleDropUid(null);
+    },
+  });
+
+  const renderMiniature = (slide: SlideUI, indexDansGroupe: number) => {
     const uid = slide._uid;
-    const mots = compterMotsVisibles(slide);
-    const estSec = estimerSecondesSlide(slide);
-    const notesVisibles = Boolean(notesOuvertes[uid]);
-    const schemaVisible = Boolean(diagrammeOuvert[uid]);
-    const estChart = LAYOUTS_CHART.includes(slide.layout);
-    const chartVisible = Boolean(donneesOuvertes[uid]);
-    const estCustomVisual = slide.layout === "custom_visual";
-    const customVisible = Boolean(customSvgOuvert[uid]);
-    const reformuleOuverte = reformulationOuverteUid === uid;
-    const enReformulation = reformulationEnCoursUid === uid;
-    const menuOuvert = menuCarteOuvertUid === uid;
-    const estActive = slideActive?._uid === uid;
-    const estCibleDrop = slideCibleDropUid === uid && slideGlisseeUid !== null && slideGlisseeUid !== uid;
-    const deborde = Boolean(debordements[uid]);
-
+    const active = slideActive?._uid === uid;
+    const estCible = slideCibleDropUid === uid && slideGlisseeUid !== null && slideGlisseeUid !== uid;
+    const numero = slide.is_appendix ? `Q${indexDansGroupe + 1}` : String(indexDansGroupe + 1);
     return (
-      <article
-        key={uid}
-        onClick={() => setSlideActiveUid(uid)}
-        onDragOver={(e) => {
-          if (!e.dataTransfer.types.includes(MIME_SLIDE_DND)) return;
-          e.preventDefault();
-          setSlideCibleDropUid(uid);
-        }}
-        onDragLeave={() => {
-          if (slideCibleDropUid === uid) setSlideCibleDropUid(null);
-        }}
-        onDrop={(e) => {
-          const srcUid = e.dataTransfer.getData(MIME_SLIDE_DND);
-          if (!srcUid) return;
-          e.preventDefault();
-          setSlideGlisseeUid(null);
-          setSlideCibleDropUid(null);
-          reordonnerParUid(srcUid, uid);
-        }}
-        className={`nn-card flex flex-col gap-3 p-4 transition-colors ${
-          estCibleDrop ? "border-accent bg-accent-soft" : estActive ? "border-accent" : ""
-        }`}
-      >
-        {/* En-tête épuré : 4 contrôles essentiels + menu ⋯ */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.setData(MIME_SLIDE_DND, uid);
-                e.dataTransfer.effectAllowed = "move";
-                setSlideGlisseeUid(uid);
-              }}
-              onDragEnd={() => {
-                setSlideGlisseeUid(null);
-                setSlideCibleDropUid(null);
-              }}
-              title={t.step2.dragTitle}
-              className="nn-chip cursor-grab bg-accent-soft font-bold text-accent-ink active:cursor-grabbing"
-            >
-              ⠿ {slide.is_appendix ? `Q&A ${indexDansGroupe + 1}` : String(indexDansGroupe + 1).padStart(2, "0")}
-            </span>
-
-            <select
-              aria-label={t.step2.layoutAria(indexDansGroupe + 1)}
-              className="nn-input min-h-[36px] w-auto py-1 text-xs"
-              value={slide.layout}
-              onChange={(e) => changerLayoutSlide(uid, e.target.value as SlideLayout)}
-            >
-              {LAYOUTS.map((l) => (
-                <option key={l.value} value={l.value}>
-                  {t.layouts[l.value]}
-                </option>
-              ))}
-            </select>
-
-            <div className="nn-segmented" role="group" aria-label={t.step2.themeAria(indexDansGroupe + 1)}>
-              <button
-                type="button"
-                aria-pressed={slide.theme === "dark"}
-                onClick={() => modifierSlideParUid(uid, { theme: "dark" }, true)}
-              >
-                {t.step2.dark}
-              </button>
-              <button
-                type="button"
-                aria-pressed={slide.theme === "light"}
-                onClick={() => modifierSlideParUid(uid, { theme: "light" }, true)}
-              >
-                {t.step2.light}
-              </button>
-            </div>
-          </div>
-
-          <div className="relative flex items-center gap-1">
-            <button
-              type="button"
-              className="nn-icon-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                setSlideActiveUid(uid);
-                setModeVue("focus");
-              }}
-              title={t.step2.expandTitle}
-              aria-label={t.step2.expandAria(indexDansGroupe + 1)}
-            >
-              ⤢
-            </button>
-
-            <button
-              type="button"
-              className="nn-icon-btn"
-              aria-haspopup="menu"
-              aria-expanded={menuOuvert}
-              aria-label={t.step2.moreActionsAria(indexDansGroupe + 1)}
-              title={t.step2.moreActionsTitle}
-              onClick={(e) => {
-                e.stopPropagation();
-                setMenuCarteOuvertUid(menuOuvert ? null : uid);
-              }}
-            >
-              ⋯
-            </button>
-
-            {menuOuvert && (
-              <div
-                role="menu"
-                onClick={(e) => e.stopPropagation()}
-                className="nn-card absolute right-0 top-10 z-20 flex min-w-[200px] flex-col gap-1 p-1.5 shadow-lg"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={indexDansGroupe === 0}
-                  onClick={() => {
-                    deplacerParDelta(uid, -1);
-                    setMenuCarteOuvertUid(null);
-                  }}
-                  className="nn-btn nn-btn-secondary min-h-[36px] justify-start border-0 text-xs"
-                >
-                  {t.step2.moveUp}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={indexDansGroupe >= tailleGroupe - 1}
-                  onClick={() => {
-                    deplacerParDelta(uid, 1);
-                    setMenuCarteOuvertUid(null);
-                  }}
-                  className="nn-btn nn-btn-secondary min-h-[36px] justify-start border-0 text-xs"
-                >
-                  {t.step2.moveDown}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    dupliquerSlide(uid);
-                    setMenuCarteOuvertUid(null);
-                  }}
-                  className="nn-btn nn-btn-secondary min-h-[36px] justify-start border-0 text-xs"
-                >
-                  {t.step2.duplicate}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    modifierSlideParUid(uid, { is_appendix: !slide.is_appendix }, true);
-                    setMenuCarteOuvertUid(null);
-                  }}
-                  className="nn-btn nn-btn-secondary min-h-[36px] justify-start border-0 text-xs"
-                >
-                  {slide.is_appendix ? t.step2.moveToMain : t.step2.moveToAppendix}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={(storyboard?.slides.length ?? 0) <= 1}
-                  onClick={() => {
-                    setMenuCarteOuvertUid(null);
-                    supprimerSlide(uid);
-                  }}
-                  className="nn-btn nn-btn-secondary min-h-[36px] justify-start border-0 text-xs text-danger-text"
-                >
-                  {t.step2.deleteSlide}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Panneau de reformulation ciblée */}
-        {reformuleOuverte && (
-          <PanneauReformulation
-            uid={uid}
-            enCours={enReformulation}
-            consigne={consigneReformulation}
-            onConsigneChange={setConsigneReformulation}
-            onSubmit={(txt) => void reformulerSlide(uid, txt)}
-            onClose={() => setReformulationOuverteUid(null)}
-          />
-        )}
-
-        {/* Visu HTML 16:9 directement éditable + détecteur de débordement */}
-        <SlideCanvas
-          slide={slide}
-          deckStyle={deckStyle}
-          customAccent={customAccent}
-          customTheme={themePersonnaliseActif}
-          subtitleFallback={!slide.is_appendix && indexDansGroupe === 0 ? storyboard?.subtitle : ""}
-          editable
-          onChange={(patch) => modifierSlideParUid(uid, patch, false)}
-          onError={setErreur}
-          onOverflowChange={(ov) =>
-            setDebordements((prev) => (prev[uid] === ov ? prev : { ...prev, [uid]: ov }))
-          }
-        />
-
-        {/* Pied de carte sobre : métriques + accès directs aux tiroirs contextuels */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className={`nn-chip ${mots <= 20 ? "nn-chip-success" : "nn-chip-warning"}`}>{t.step2.wordsShort(mots)}</span>
-            <span className="nn-chip" title={t.step2.estTitle}>
-              ~{formaterDuree(estSec)}
-            </span>
-            {deborde && (
-              <span className="nn-chip nn-chip-danger" title={t.step2.overflowTitle}>
-                {t.step2.overflowBadge}
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {estCustomVisual && (
-              <button
-                type="button"
-                aria-expanded={customVisible}
-                className={`nn-btn min-h-[36px] px-3 text-xs ${customVisible ? "nn-btn-primary" : "nn-btn-soft"}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setCustomSvgOuvert((prev) => ({ ...prev, [uid]: !prev[uid] }));
-                }}
-              >
-                {t.step2.btnSvgPrompt}
-              </button>
-            )}
-            {estChart && (
-              <button
-                type="button"
-                aria-expanded={chartVisible}
-                className={`nn-btn min-h-[36px] px-3 text-xs ${chartVisible ? "nn-btn-primary" : "nn-btn-soft"}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setDonneesOuvertes((prev) => ({ ...prev, [uid]: !prev[uid] }));
-                }}
-              >
-                {t.step2.btnData}
-              </button>
-            )}
-            {slide.layout === "split_visual" && (
-              <button
-                type="button"
-                aria-expanded={schemaVisible}
-                className={`nn-btn min-h-[36px] px-3 text-xs ${schemaVisible || slide.diagram_code ? "nn-btn-soft" : "nn-btn-secondary"}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setDiagrammeOuvert((prev) => ({ ...prev, [uid]: !prev[uid] }));
-                }}
-              >
-                {t.step2.btnDiagram}
-              </button>
-            )}
-            <button
-              type="button"
-              aria-expanded={reformuleOuverte}
-              className={`nn-btn min-h-[36px] px-3 text-xs ${reformuleOuverte ? "nn-btn-primary" : "nn-btn-soft"}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                setReformulationOuverteUid(reformuleOuverte ? null : uid);
-                setConsigneReformulation("");
-              }}
-            >
-              {enReformulation ? t.step2.btnRewriteBusy : t.step2.btnRewrite}
-            </button>
-            <button
-              type="button"
-              aria-expanded={notesVisibles}
-              className={`nn-btn min-h-[36px] px-3 text-xs ${notesVisibles ? "nn-btn-soft" : "nn-btn-secondary"}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                setNotesOuvertes((prev) => ({ ...prev, [uid]: !prev[uid] }));
-              }}
-            >
-              {t.step2.btnNotes}
-            </button>
-          </div>
-        </div>
-
-        {estCustomVisual && customVisible && (
-          <EditeurCustomVisual
-            uid={uid}
-            customSvg={slide.custom_svg ?? ""}
-            imagePrompt={slide.image_prompt ?? ""}
-            onChange={(patch) => modifierSlideParUid(uid, patch, false)}
-            onClose={() => setCustomSvgOuvert((prev) => ({ ...prev, [uid]: false }))}
-          />
-        )}
-
-        {estChart && chartVisible && (
-          <EditeurChartData
-            uid={uid}
-            slide={slide}
-            onChange={(patch) => modifierSlideParUid(uid, patch, false)}
-            onClose={() => setDonneesOuvertes((prev) => ({ ...prev, [uid]: false }))}
-          />
-        )}
-
-        {schemaVisible && slide.layout === "split_visual" && (
-          <EditeurDiagramme
-            uid={uid}
-            code={slide.diagram_code ?? ""}
-            onChange={(code) => modifierSlideParUid(uid, { diagram_code: code || null, image_data: null }, false)}
-            onClose={() => setDiagrammeOuvert((prev) => ({ ...prev, [uid]: false }))}
-          />
-        )}
-
-        {notesVisibles && (
-          <div className="flex flex-col gap-1 border-t border-line pt-3">
-            <label htmlFor={`notes-${uid}`} className="text-xs font-medium text-ink-muted">
-              {t.step2.notesLabel}
-            </label>
-            <textarea
-              id={`notes-${uid}`}
-              className="nn-input min-h-[78px] py-2 text-sm"
-              value={slide.speaker_notes}
-              onChange={(e) => modifierSlideParUid(uid, { speaker_notes: e.target.value }, false)}
-              placeholder={t.step2.notesPlaceholder}
+      <li key={uid} className="flex w-[148px] flex-none items-start gap-2 lg:w-auto">
+        <span
+          aria-hidden="true"
+          className={`w-6 flex-none pt-1 text-right text-xs font-medium ${active ? "text-accent" : "text-ink-subtle"}`}
+        >
+          {numero}
+        </span>
+        <button
+          type="button"
+          {...glisserSlideProps(uid)}
+          onClick={() => setSlideActiveUid(uid)}
+          aria-current={active ? "true" : undefined}
+          aria-label={t.ui.slideLabel(numero, slide.headline)}
+          title={t.ui.dragHint}
+          className={`block w-full cursor-pointer overflow-hidden rounded-md border-2 p-0 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
+            estCible ? "border-accent bg-accent-soft" : active ? "border-accent" : "border-transparent hover:border-line-strong"
+          }`}
+        >
+          <div className="pointer-events-none">
+            <SlideCanvas
+              slide={slide}
+              deckStyle={deckStyle}
+              customAccent={customAccent}
+              customTheme={themePersonnaliseActif}
+              subtitleFallback={!slide.is_appendix && indexDansGroupe === 0 ? storyboard?.subtitle : ""}
+              editable={false}
             />
           </div>
-        )}
-      </article>
+        </button>
+      </li>
     );
   };
 
@@ -2042,117 +1722,88 @@ const AtelierSlideForge: React.FC<{
           e.target.value = "";
         }}
       />
+      <input
+        ref={inputDocumentRef}
+        type="file"
+        accept={EXTENSIONS_ACCEPTEES}
+        className="hidden"
+        onChange={(e) => {
+          const fichier = e.target.files?.[0];
+          if (fichier) void extraireFichier(fichier);
+          e.target.value = "";
+        }}
+      />
 
-      <div className="nn-page-head">
-        <div>
-          <h1 className="nn-page-title">{t.head.title}</h1>
-          <p className="nn-page-subtitle">{t.head.subtitle}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="nn-btn nn-btn-secondary min-h-[40px] px-3.5 text-xs"
-            onClick={() => inputProjetRef.current?.click()}
-          >
-            {t.head.openProject}
-          </button>
-          {storyboard && (
-            <button
-              type="button"
-              className="nn-btn nn-btn-soft min-h-[40px] px-3.5 text-xs"
-              onClick={sauvegarderProjetJson}
-            >
-              {t.head.saveProject}
-            </button>
-          )}
-          {ia?.configure ? (
-            <span className="nn-chip nn-chip-ia">
-              {t.head.aiBadge(ia.modele ?? "", ia.connexion ?? "")}
-            </span>
-          ) : ia ? (
-            <span className="nn-chip nn-chip-warning">{t.head.aiUnconfigured}</span>
-          ) : null}
-        </div>
-      </div>
-
-      {/* Barre des 3 étapes */}
-      <nav aria-label={t.head.stepsAria} className="grid gap-3 sm:grid-cols-3">
-        {etapes.map((item) => {
-          const courant = etape === item.num;
-          return (
-            <button
-              key={item.num}
-              type="button"
-              disabled={!item.actif}
-              onClick={() => item.actif && naviguerVersEtape(item.num)}
-              className={`nn-card flex flex-col items-start gap-1 p-4 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
-                courant
-                  ? "border-accent bg-accent-softer"
-                  : item.actif
-                    ? "bg-surface hover:bg-surface-3 cursor-pointer"
-                    : "bg-surface-2 opacity-60 cursor-not-allowed"
-              }`}
-              aria-current={courant ? "step" : undefined}
-            >
-              <span className={`text-sm font-bold ${courant ? "text-accent" : "text-ink"}`}>{item.titre}</span>
-              <span className="text-xs text-ink-muted">{item.sousTitre}</span>
-            </button>
-          );
-        })}
-      </nav>
-
-      {chargementActif === "rendu" && <BarreChargement mode="rendu" />}
-
-      {erreur && (
-        <div role="alert" className="flex items-center justify-between gap-3 rounded border border-danger bg-danger-soft px-4 py-3 text-sm text-danger-text">
-          <span>{erreur}</span>
-          <button type="button" className="nn-icon-btn" onClick={() => setErreur(null)} aria-label={t.head.closeError}>
-            ✕
-          </button>
-        </div>
-      )}
-
-      {toastInfo && (
-        <div role="status" aria-live="polite" className="flex flex-wrap items-center justify-between gap-3 rounded border border-line bg-success-soft px-4 py-2.5 text-sm text-success-text">
-          <span>{toastInfo.message}</span>
-          <div className="flex items-center gap-2">
-            {toastInfo.peutAnnuler && pileUndo.length > 0 && (
-              <button
-                type="button"
-                className="nn-btn nn-btn-secondary min-h-[36px] px-3 text-xs"
-                onClick={annulerAction}
-              >
-                {t.head.undo}
+      {/* ==================== PRÉPARER : document, audience, durée ==================== */}
+      {etape === 1 && (
+        <section className="mx-auto flex w-full max-w-[640px] flex-col gap-8">
+          <div className="nn-page-head">
+            <div>
+              <h1 className="nn-page-title">{t.ui.prepTitle}</h1>
+              <p className="nn-page-subtitle">{t.ui.prepSubtitle}</p>
+            </div>
+            {storyboard && (
+              <button type="button" className="nn-btn nn-btn-secondary" onClick={() => setEtape(2)}>
+                {t.ui.backToStudio}
               </button>
             )}
-            <button type="button" className="nn-icon-btn" onClick={() => setToastInfo(null)} aria-label={t.head.closeToast}>
-              ✕
-            </button>
           </div>
-        </div>
-      )}
 
-      {/* ==================== ÉTAPE 1 : IMPORT, AUDIENCE & DURÉE ==================== */}
-      {etape === 1 && (
-        <section className="flex flex-col gap-5">
-          <div className="nn-card flex flex-col gap-5 p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="m-0 text-lg font-bold text-ink">{t.step1.docTitle}</h2>
-                <p className="m-0 mt-1 text-sm text-ink-muted">{t.step1.docSub}</p>
-              </div>
-              {extractionInfo && (
-                <div className="flex flex-wrap gap-2">
-                  <span className="nn-chip nn-chip-success">
-                    {extractionInfo.filename} · {t.step1.words(extractionInfo.words)}
+          <MessagesAtelier
+            erreur={erreur}
+            onFermerErreur={() => setErreur(null)}
+            toast={toastInfo}
+            peutAnnuler={pileUndo.length > 0}
+            onAnnuler={annulerAction}
+            onFermerToast={() => setToastInfo(null)}
+          />
+
+          {/* Document : zone de dépôt, ou une ligne une fois chargé */}
+          {extractionInfo || markdown.trim() || texteSourceVisible ? (
+            <div className="flex flex-col gap-3">
+              <div className="nn-card flex flex-wrap items-center gap-4 px-5 py-4">
+                <span className="flex h-11 w-11 flex-none items-center justify-center rounded-lg bg-accent-soft text-accent">
+                  <Icone nom="fichier" taille={22} />
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-[15px] font-medium text-ink">
+                    {extractionEnCours ? t.ui.extracting : extractionInfo?.filename ?? t.ui.pastedText}
                   </span>
-                  {extractionInfo.imagesCount > 0 && (
-                    <span className="nn-chip nn-chip-ia">{t.step1.visuals(extractionInfo.imagesCount)}</span>
-                  )}
+                  <span className="text-[13px] text-ink-subtle">
+                    {t.ui.docStats(
+                      markdown.trim() ? markdown.trim().split(/\s+/).length : 0,
+                      extractionInfo?.imagesCount ?? 0,
+                    )}
+                  </span>
                 </div>
+                <button
+                  type="button"
+                  className="nn-btn nn-btn-secondary"
+                  aria-expanded={texteSourceVisible}
+                  onClick={() => setTexteSourceVisible((v) => !v)}
+                >
+                  {texteSourceVisible ? t.ui.hideText : t.ui.showText}
+                </button>
+                <button
+                  type="button"
+                  className="nn-btn nn-btn-secondary"
+                  disabled={extractionEnCours}
+                  onClick={() => inputDocumentRef.current?.click()}
+                >
+                  {t.ui.changeDoc}
+                </button>
+              </div>
+              {texteSourceVisible && (
+                <textarea
+                  aria-label={t.ui.sourceTextAria}
+                  className="nn-input min-h-[220px] py-2.5 font-mono text-[13px]"
+                  placeholder={t.ui.pastePlaceholder}
+                  value={markdown}
+                  onChange={(e) => setMarkdown(e.target.value)}
+                />
               )}
             </div>
-
+          ) : (
             <div
               onDragOver={(e) => {
                 e.preventDefault();
@@ -2170,399 +1821,632 @@ const AtelierSlideForge: React.FC<{
                   void extraireFichier(fichier);
                 }
               }}
-              className={`flex flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed px-6 py-7 text-center transition-colors ${
-                glisserDocument ? "border-accent bg-accent-soft" : "border-line-dashed bg-surface-2"
+              className={`flex flex-col items-center justify-center gap-3 rounded-[14px] border-2 border-dashed px-6 py-10 text-center transition-colors ${
+                glisserDocument ? "border-accent bg-accent-soft" : "border-line-dashed bg-surface"
               }`}
             >
-              <input
-                ref={inputDocumentRef}
-                type="file"
-                accept={EXTENSIONS_ACCEPTEES}
-                className="hidden"
-                onChange={(e) => {
-                  const fichier = e.target.files?.[0];
-                  if (fichier) void extraireFichier(fichier);
-                  e.target.value = "";
-                }}
-              />
               <p className="m-0 text-base font-medium text-ink">
-                {extractionEnCours ? t.step1.extracting : t.step1.dropPrompt}
+                {extractionEnCours ? t.ui.extracting : t.ui.dropPrompt}
               </p>
-              <p className="m-0 text-xs text-ink-muted">{t.step1.dropHint}</p>
-              <button
-                type="button"
-                className="nn-btn nn-btn-secondary"
-                disabled={extractionEnCours}
-                onClick={() => inputDocumentRef.current?.click()}
-              >
-                {t.step1.chooseDoc}
-              </button>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="markdown-source" className="text-sm font-medium text-ink">
-                {t.step1.mdLabel}
-              </label>
-              <textarea
-                id="markdown-source"
-                className="nn-input min-h-[180px] py-2.5 font-mono text-[13px]"
-                placeholder={t.step1.mdPlaceholder}
-                value={markdown}
-                onChange={(e) => setMarkdown(e.target.value)}
-              />
-            </div>
-
-            {/* Ciblage Audience & Temps de parole */}
-            <div className="grid gap-5 border-t border-line pt-5 lg:grid-cols-2">
-              <div className="flex flex-col gap-2">
-                <span className="text-sm font-bold text-ink">{t.step1.audienceTitle}</span>
-                <div className="grid gap-2 sm:grid-cols-3">
-                  {AUDIENCES.map((a) => {
-                    const actif = audiencePreset === a.value;
-                    const loc = t.audiences[a.value];
-                    return (
-                      <button
-                        key={a.value}
-                        type="button"
-                        onClick={() => setAudiencePreset(a.value)}
-                        aria-pressed={actif}
-                        className={`nn-card flex flex-col items-start gap-1 p-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
-                          actif ? "border-accent bg-accent-soft" : "bg-surface-2 hover:bg-surface-3"
-                        }`}
-                      >
-                        <span className={`text-sm font-bold ${actif ? "text-accent-ink" : "text-ink"}`}>{loc.label}</span>
-                        <span className="text-xs text-ink-muted">{loc.detail}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-2">
-                <span className="text-sm font-bold text-ink">{t.step1.durationTitle}</span>
-                <div className="grid gap-2 sm:grid-cols-3">
-                  {DUREES.map((d) => {
-                    const actif = durationMinutes === d.value;
-                    const loc = t.durations[d.value];
-                    return (
-                      <button
-                        key={d.value}
-                        type="button"
-                        onClick={() => choisirDuree(d.value)}
-                        aria-pressed={actif}
-                        className={`nn-card flex flex-col items-start gap-1 p-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
-                          actif ? "border-accent bg-accent-soft" : "bg-surface-2 hover:bg-surface-3"
-                        }`}
-                      >
-                        <span className={`text-sm font-bold ${actif ? "text-accent-ink" : "text-ink"}`}>{loc.label}</span>
-                        <span className="text-xs text-ink-muted">{loc.detail}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="titre-souhaite" className="text-sm font-medium text-ink">
-                  {t.step1.desiredTitle}
-                </label>
-                <input
-                  id="titre-souhaite"
-                  type="text"
-                  className="nn-input"
-                  placeholder={t.step1.desiredTitlePh}
-                  value={titreSouhaite}
-                  onChange={(e) => setTitreSouhaite(e.target.value)}
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="public-cible" className="text-sm font-medium text-ink">
-                  {t.step1.audienceNote}
-                </label>
-                <input
-                  id="public-cible"
-                  type="text"
-                  className="nn-input"
-                  placeholder={t.step1.audienceNotePh}
-                  value={publicCible}
-                  onChange={(e) => setPublicCible(e.target.value)}
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="theme-initial" className="text-sm font-medium text-ink">
-                  {t.step1.paletteLabel}
-                </label>
-                <select
-                  id="theme-initial"
-                  className="nn-input"
-                  value={deckStyle}
-                  onChange={(e) => {
-                    setDeckStyle(e.target.value as DeckStyle);
-                    setHtmlObsolete(true);
-                  }}
+              <p className="m-0 text-[13px] text-ink-subtle">{t.ui.dropFormats}</p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  className="nn-btn nn-btn-secondary"
+                  disabled={extractionEnCours}
+                  onClick={() => inputDocumentRef.current?.click()}
                 >
-                  {STYLES_DECK.map((s) => (
-                    <option key={s.value} value={s.value}>
-                      {t.styles[s.value].label}
-                    </option>
-                  ))}
-                </select>
-                <span className="text-xs text-ink-muted">{t.styles[deckStyle].description}</span>
+                  {t.ui.chooseDoc}
+                </button>
+                <button type="button" className="nn-btn nn-btn-soft" onClick={() => setTexteSourceVisible(true)}>
+                  {t.ui.pasteText}
+                </button>
               </div>
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="nb-slides" className="text-sm font-medium text-ink">
-                  {t.step1.slideCountLabel} <span className="text-accent">{nbSlides}</span>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-2.5">
+            <span id="choix-audience" className="text-[15px] font-bold text-ink">
+              {t.ui.forWhom}
+            </span>
+            <div
+              className="nn-segmented h-11 w-full [&>button]:flex-1 [&>button]:text-[15px]"
+              role="group"
+              aria-labelledby="choix-audience"
+            >
+              {AUDIENCES.map((a) => (
+                <button
+                  key={a.value}
+                  type="button"
+                  aria-pressed={audiencePreset === a.value}
+                  onClick={() => setAudiencePreset(a.value)}
+                >
+                  {t.ui.audiences[a.value]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            <span id="choix-duree" className="text-[15px] font-bold text-ink">
+              {t.ui.howLong}
+            </span>
+            <div
+              className="nn-segmented h-11 w-full [&>button]:flex-1 [&>button]:text-[15px]"
+              role="group"
+              aria-labelledby="choix-duree"
+            >
+              {DUREES.map((d) => (
+                <button
+                  key={d.value}
+                  type="button"
+                  aria-pressed={durationMinutes === d.value}
+                  onClick={() => choisirDuree(d.value)}
+                >
+                  {t.durations[d.value].label}
+                </button>
+              ))}
+            </div>
+            <span className="text-[13px] text-ink-subtle">{t.ui.aboutSlides(nbSlides)}</span>
+          </div>
+
+          <div className="flex flex-col gap-4">
+            <button
+              type="button"
+              aria-expanded={optionsOuvertes}
+              aria-controls="options-generation"
+              className="flex min-h-[44px] items-center gap-2 self-start border-0 bg-transparent p-0 text-sm font-medium text-accent"
+              onClick={() => setOptionsOuvertes((v) => !v)}
+            >
+              <Icone nom={optionsOuvertes ? "chevronBas" : "chevronDroite"} taille={16} />
+              {t.ui.moreOptions}
+            </button>
+            {optionsOuvertes && (
+              <div id="options-generation" className="grid gap-4 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="titre-souhaite" className="text-sm font-medium text-ink">
+                    {t.ui.titleLabel}
+                  </label>
+                  <input
+                    id="titre-souhaite"
+                    type="text"
+                    className="nn-input"
+                    value={titreSouhaite}
+                    onChange={(e) => setTitreSouhaite(e.target.value)}
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="public-cible" className="text-sm font-medium text-ink">
+                    {t.ui.audienceNoteLabel}
+                  </label>
+                  <input
+                    id="public-cible"
+                    type="text"
+                    className="nn-input"
+                    aria-describedby="public-cible-aide"
+                    value={publicCible}
+                    onChange={(e) => setPublicCible(e.target.value)}
+                  />
+                  <span id="public-cible-aide" className="text-[13px] text-ink-subtle">
+                    {t.ui.audienceNoteHelp}
+                  </span>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="theme-initial" className="text-sm font-medium text-ink">
+                    {t.ui.paletteLabel}
+                  </label>
+                  <select
+                    id="theme-initial"
+                    className="nn-input"
+                    value={deckStyle}
+                    onChange={(e) => {
+                      setDeckStyle(e.target.value as DeckStyle);
+                      setHtmlObsolete(true);
+                    }}
+                  >
+                    {STYLES_DECK.map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {t.styles[s.value].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="nb-slides" className="text-sm font-medium text-ink">
+                    {t.ui.slideCountLabel(nbSlides)}
+                  </label>
+                  <input
+                    id="nb-slides"
+                    type="range"
+                    min={4}
+                    max={22}
+                    value={nbSlides}
+                    onChange={(e) => setNbSlides(Number(e.target.value))}
+                    className="mt-3 w-full accent-primary"
+                  />
+                </div>
+                <label className="nn-check sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={includeAppendix}
+                    onChange={(e) => setIncludeAppendix(e.target.checked)}
+                  />
+                  <span>{t.ui.appendixOption}</span>
                 </label>
-                <input
-                  id="nb-slides"
-                  type="range"
-                  min={4}
-                  max={22}
-                  value={nbSlides}
-                  onChange={(e) => setNbSlides(Number(e.target.value))}
-                  className="mt-2 w-full accent-primary"
-                />
-                <span className="text-xs text-ink-muted">{t.step1.slideCountHint(durationMinutes)}</span>
               </div>
-            </div>
-
-            <label className="nn-check">
-              <input
-                type="checkbox"
-                checked={includeAppendix}
-                onChange={(e) => setIncludeAppendix(e.target.checked)}
-              />
-              <span>
-                <strong className="text-ink">{t.step1.appendixBold}</strong> {t.step1.appendixDesc}{" "}
-                <strong className="text-ink">O / G</strong>
-                {t.step1.appendixDescEnd}
-              </span>
-            </label>
-
-            {ia && !ia.configure && (
-              <p className="m-0 rounded border border-warning-line bg-warning-soft px-4 py-3 text-sm text-warning-text">
-                {t.step1.aiWarning}
-              </p>
             )}
+          </div>
 
-            {(chargementActif === "extraction" || chargementActif === "storyboard") && (
-              <BarreChargement
-                mode={chargementActif}
-                modeleIA={ia?.configure ? ia.modele : undefined}
-                onCancel={annulerRequeteEnCours}
-              />
-            )}
+          {ia && !ia.configure && (
+            <p className="m-0 rounded border border-warning-line bg-warning-soft px-4 py-3 text-sm text-warning-text">
+              {t.step1.aiWarning}
+            </p>
+          )}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-              <span className="text-xs text-ink-muted">{t.step1.nextHint}</span>
-              <button
-                type="button"
-                className="nn-btn nn-btn-primary"
-                disabled={storyboardEnCours || extractionEnCours || !markdown.trim()}
-                onClick={() => void genererSlides()}
-              >
-                {storyboardEnCours ? t.step1.generateBusy : t.step1.generateCta}
-              </button>
-            </div>
+          {(chargementActif === "extraction" || chargementActif === "storyboard") && (
+            <BarreChargement
+              mode={chargementActif}
+              modeleIA={ia?.configure ? ia.modele : undefined}
+              onCancel={annulerRequeteEnCours}
+            />
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-5">
+            <button
+              type="button"
+              className="min-h-[44px] border-0 bg-transparent p-0 text-sm text-ink-muted underline-offset-2 hover:text-ink hover:underline"
+              onClick={() => inputProjetRef.current?.click()}
+            >
+              {t.ui.openProject}
+            </button>
+            <button
+              type="button"
+              className="nn-btn nn-btn-primary min-h-[48px] px-7"
+              disabled={storyboardEnCours || extractionEnCours || !markdown.trim()}
+              onClick={() => void genererSlides()}
+            >
+              {storyboardEnCours ? t.ui.creating : t.ui.create}
+            </button>
           </div>
         </section>
       )}
 
-      {/* ==================== ÉTAPE 2 : ATELIER VISUEL DÉSENC0MBRÉ ==================== */}
+      {/* ==================== ATELIER : miniatures, grande slide, réglages ==================== */}
       {etape === 2 && storyboard && (
         <section className="flex flex-col gap-5">
-          {/* Barre d'outils globale allégée */}
-          <div className="nn-card flex flex-col gap-4 p-5">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div className="grid flex-1 gap-3 sm:grid-cols-2">
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="deck-title" className="text-xs font-medium text-ink-muted">
-                    {t.step2.deckTitle}
-                  </label>
-                  <input
-                    id="deck-title"
-                    type="text"
-                    className="nn-input font-medium"
-                    value={storyboard.title}
-                    onChange={(e) =>
-                      appliquerMutation((c) => ({ ...c, title: e.target.value }), false)
-                    }
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="deck-subtitle" className="text-xs font-medium text-ink-muted">
-                    {t.step2.deckSubtitle}
-                  </label>
-                  <input
-                    id="deck-subtitle"
-                    type="text"
-                    className="nn-input"
-                    value={storyboard.subtitle}
-                    onChange={(e) =>
-                      appliquerMutation((c) => ({ ...c, subtitle: e.target.value }), false)
-                    }
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="nn-segmented" role="group" aria-label={t.step2.viewAria}>
-                  <button type="button" aria-pressed={modeVue === "grille"} onClick={() => setModeVue("grille")}>
-                    {t.step2.gridView}
-                  </button>
-                  <button type="button" aria-pressed={modeVue === "focus"} onClick={() => setModeVue("focus")}>
-                    {t.step2.focusView}
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-1" role="group" aria-label={t.step2.historyAria}>
-                  <button
-                    type="button"
-                    className="nn-icon-btn"
-                    disabled={pileUndo.length === 0}
-                    onClick={annulerAction}
-                    title={t.step2.undoTitle}
-                    aria-label={t.step2.undoAria}
-                  >
-                    ↶
-                  </button>
-                  <button
-                    type="button"
-                    className="nn-icon-btn"
-                    disabled={pileRedo.length === 0}
-                    onClick={retablirAction}
-                    title={t.step2.redoTitle}
-                    aria-label={t.step2.redoAria}
-                  >
-                    ↷
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  aria-expanded={apparenceOuverte}
-                  className={`nn-btn min-h-[40px] px-3.5 text-xs ${apparenceOuverte ? "nn-btn-soft" : "nn-btn-secondary"}`}
-                  onClick={() => setApparenceOuverte((v) => !v)}
+          <div className="nn-page-head">
+            <div>
+              <input
+                aria-label={t.ui.deckTitleAria}
+                className="nn-page-title -mx-2 w-full min-w-0 rounded border border-transparent bg-transparent px-2 hover:border-line focus:border-line-strong focus:outline-none"
+                value={storyboard.title}
+                onChange={(e) => appliquerMutation((c) => ({ ...c, title: e.target.value }), false)}
+              />
+              <div className="flex flex-wrap items-center gap-x-2 text-[15px] text-ink-muted">
+                <input
+                  aria-label={t.ui.deckSubtitleAria}
+                  placeholder={t.ui.deckSubtitlePh}
+                  className="-mx-2 min-w-0 max-w-full rounded border border-transparent bg-transparent px-2 py-0.5 text-ink-muted placeholder:text-ink-subtle hover:border-line focus:border-line-strong focus:outline-none"
+                  size={Math.max(14, storyboard.subtitle.length)}
+                  value={storyboard.subtitle}
+                  onChange={(e) => appliquerMutation((c) => ({ ...c, subtitle: e.target.value }), false)}
+                />
+                <span
+                  className={statsRythme.ecartSecondes > 120 ? "text-warning-text" : ""}
+                  title={t.ui.paceTitle}
                 >
-                  {t.step2.appearance} · {themePersonnaliseActif ? themePersonnaliseActif.name : t.styles[deckStyle].label}
-                </button>
-
-                <div className="relative">
-                  <button
-                    type="button"
-                    aria-haspopup="menu"
-                    aria-expanded={menuExportOuvert}
-                    disabled={renduEnCours}
-                    className="nn-btn nn-btn-secondary min-h-[40px] px-3.5 text-xs"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setMenuExportOuvert((v) => !v);
-                    }}
-                  >
-                    {t.step2.exportBtn}
-                  </button>
-                  {menuExportOuvert && (
-                    <div
-                      role="menu"
-                      onClick={(e) => e.stopPropagation()}
-                      className="nn-card absolute right-0 top-12 z-20 flex min-w-[220px] flex-col gap-1 p-1.5 shadow-lg"
-                    >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="nn-btn nn-btn-secondary min-h-[38px] justify-start border-0 text-xs"
-                        onClick={() => {
-                          setMenuExportOuvert(false);
-                          void rendreHtml(storyboard, { telechargerDirect: true });
-                        }}
-                      >
-                        {t.step2.exportHtml}
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="nn-btn nn-btn-secondary min-h-[38px] justify-start border-0 text-xs"
-                        onClick={() => {
-                          setMenuExportOuvert(false);
-                          void rendreHtml(storyboard, { exporterPdf: true });
-                        }}
-                      >
-                        {t.step2.exportPdf}
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="nn-btn nn-btn-secondary min-h-[38px] justify-start border-0 text-xs"
-                        onClick={() => {
-                          setMenuExportOuvert(false);
-                          void exporterMemoOral(storyboard);
-                        }}
-                      >
-                        {t.step2.exportMemo}
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="nn-btn nn-btn-secondary min-h-[38px] justify-start border-0 text-xs"
-                        onClick={() => {
-                          setMenuExportOuvert(false);
-                          void sauvegarderDansHistorique(storyboard, { afficherToast: true });
-                        }}
-                      >
-                        {t.history.saveToHistoryBtn}
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="nn-btn nn-btn-secondary min-h-[38px] justify-start border-0 text-xs"
-                        onClick={() => {
-                          setMenuExportOuvert(false);
-                          sauvegarderProjetJson();
-                        }}
-                      >
-                        {t.step2.exportJson}
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  className="nn-btn nn-btn-primary"
-                  disabled={renduEnCours}
-                  onClick={() => void rendreHtml(storyboard)}
-                >
-                  {renduEnCours ? t.step2.presentBusy : t.step2.presentCta}
-                </button>
+                  {t.ui.deckMeta(statsRythme.principales, formaterDuree(statsRythme.secondesTotales), durationMinutes)}
+                </span>
               </div>
             </div>
 
-            {/* Tiroir repliable Apparence (Skins, Thèmes personnalisés, Transition, Révélation progressive) */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="nn-icon-btn"
+                disabled={pileUndo.length === 0}
+                onClick={annulerAction}
+                title={t.step2.undoTitle}
+                aria-label={t.step2.undoAria}
+              >
+                <Icone nom="annuler" />
+              </button>
+              <button
+                type="button"
+                className="nn-icon-btn"
+                disabled={pileRedo.length === 0}
+                onClick={retablirAction}
+                title={t.step2.redoTitle}
+                aria-label={t.step2.redoAria}
+              >
+                <Icone nom="retablir" />
+              </button>
+              <span aria-hidden="true" className="mx-1 h-6 w-px bg-line" />
+              <button
+                type="button"
+                aria-expanded={apparenceOuverte}
+                aria-controls="panneau-apparence"
+                className={`nn-btn ${apparenceOuverte ? "nn-btn-soft" : "nn-btn-secondary"}`}
+                onClick={() => setApparenceOuverte((v) => !v)}
+              >
+                <Icone nom="palette" taille={16} />
+                {t.step2.appearance}
+              </button>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={menuExportOuvert}
+                  disabled={renduEnCours}
+                  className="nn-btn nn-btn-secondary"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMenuExportOuvert((v) => !v);
+                  }}
+                >
+                  {t.ui.export}
+                  <Icone nom="chevronBas" taille={14} />
+                </button>
+                {menuExportOuvert && (
+                  <MenuActions
+                    className="right-0 top-12 min-w-[240px]"
+                    onFermer={() => setMenuExportOuvert(false)}
+                    actions={[
+                      { label: t.ui.exportHtml, onClick: () => void rendreHtml(storyboard, { telechargerDirect: true }) },
+                      { label: t.ui.exportPdf, onClick: () => void rendreHtml(storyboard, { exporterPdf: true }) },
+                      { label: t.ui.exportMemo, onClick: () => void exporterMemoOral(storyboard) },
+                      { label: t.ui.exportProject, onClick: sauvegarderProjetJson, separe: true },
+                    ]}
+                  />
+                )}
+              </div>
+
+              <button type="button" className="nn-btn nn-btn-primary" disabled={renduEnCours} onClick={presenter}>
+                <Icone nom="lecture" taille={14} />
+                {t.step2.presentCta}
+              </button>
+            </div>
+          </div>
+
+          <MessagesAtelier
+            erreur={erreur}
+            onFermerErreur={() => setErreur(null)}
+            toast={toastInfo}
+            peutAnnuler={pileUndo.length > 0}
+            onAnnuler={annulerAction}
+            onFermerToast={() => setToastInfo(null)}
+          />
+
+          <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+            {/* Miniatures : slides principales puis annexes */}
+            <nav aria-label={t.ui.slidesNavAria} className="flex flex-col gap-3 lg:w-[176px] lg:flex-none">
+              <ol className="m-0 flex list-none gap-3 overflow-x-auto p-0 pb-1 lg:flex-col lg:overflow-visible">
+                {slidesPrincipales.map((s, idx) => renderMiniature(s, idx))}
+              </ol>
+              <button
+                type="button"
+                className="nn-btn nn-btn-secondary self-start border-dashed lg:ml-8 lg:self-stretch"
+                onClick={() => ajouterSlide(false)}
+              >
+                {t.ui.addSlide}
+              </button>
+              <div className="mt-2 flex flex-col gap-3 border-t border-line pt-3 lg:ml-8">
+                <span className="text-[13px] font-medium text-ink-muted" title={t.ui.appendixHelp}>
+                  {t.ui.appendixTitle(slidesAnnexes.length)}
+                </span>
+              </div>
+              {slidesAnnexes.length > 0 && (
+                <ol className="m-0 flex list-none gap-3 overflow-x-auto p-0 pb-1 lg:flex-col lg:overflow-visible">
+                  {slidesAnnexes.map((s, idx) => renderMiniature(s, idx))}
+                </ol>
+              )}
+              <button
+                type="button"
+                className="nn-btn nn-btn-secondary self-start border-dashed lg:ml-8 lg:self-stretch"
+                onClick={() => ajouterSlide(true)}
+              >
+                {t.ui.addAppendix}
+              </button>
+            </nav>
+
+            {/* Slide active en grand, réglages de cette slide en dessous */}
+            {slideActive && (
+              <div className="flex min-w-0 flex-1 flex-col gap-4">
+                {reformulationOuverteUid === slideActive._uid && (
+                  <PanneauReformulation
+                    uid={slideActive._uid}
+                    enCours={reformulationEnCoursUid === slideActive._uid}
+                    consigne={consigneReformulation}
+                    onConsigneChange={setConsigneReformulation}
+                    onSubmit={(txt) => void reformulerSlide(slideActive._uid, txt)}
+                    onClose={() => setReformulationOuverteUid(null)}
+                  />
+                )}
+
+                <SlideCanvas
+                  key={slideActive._uid}
+                  slide={slideActive}
+                  deckStyle={deckStyle}
+                  customAccent={customAccent}
+                  customTheme={themePersonnaliseActif}
+                  subtitleFallback={slideActiveIdx === 0 ? storyboard.subtitle : ""}
+                  editable
+                  onChange={(patch) => modifierSlideParUid(slideActive._uid, patch, false)}
+                  onError={setErreur}
+                  onOverflowChange={(ov) =>
+                    setDebordements((prev) =>
+                      prev[slideActive._uid] === ov ? prev : { ...prev, [slideActive._uid]: ov },
+                    )
+                  }
+                />
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <label className="flex items-center gap-2 text-[13px] text-ink-muted">
+                    {t.ui.layoutLabel}
+                    <select
+                      className="nn-input w-auto"
+                      value={slideActive.layout}
+                      onChange={(e) => changerLayoutSlide(slideActive._uid, e.target.value as SlideLayout)}
+                    >
+                      {LAYOUTS.map((l) => (
+                        <option key={l.value} value={l.value}>
+                          {t.layouts[l.value]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="nn-segmented h-10" role="group" aria-label={t.step2.focusThemeAria}>
+                    <button
+                      type="button"
+                      aria-pressed={slideActive.theme === "dark"}
+                      onClick={() => modifierSlideParUid(slideActive._uid, { theme: "dark" }, true)}
+                    >
+                      {t.step2.dark}
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={slideActive.theme === "light"}
+                      onClick={() => modifierSlideParUid(slideActive._uid, { theme: "light" }, true)}
+                    >
+                      {t.step2.light}
+                    </button>
+                  </div>
+                  {debordements[slideActive._uid] && (
+                    <span className="nn-chip nn-chip-danger" title={t.step2.overflowTitle}>
+                      {t.ui.overflow}
+                    </span>
+                  )}
+
+                  <span className="flex-1" />
+
+                  {galerieImages.length > 0 && (
+                    <button
+                      type="button"
+                      aria-expanded={galerieOuverte}
+                      className={`nn-btn ${galerieOuverte ? "nn-btn-soft" : "nn-btn-secondary"}`}
+                      onClick={() => setGalerieOuverte((v) => !v)}
+                    >
+                      {t.ui.images(galerieImages.length)}
+                    </button>
+                  )}
+                  {slideActive.layout === "custom_visual" && (
+                    <button
+                      type="button"
+                      aria-expanded={Boolean(customSvgOuvert[slideActive._uid])}
+                      className={`nn-btn ${customSvgOuvert[slideActive._uid] ? "nn-btn-soft" : "nn-btn-secondary"}`}
+                      onClick={() => setCustomSvgOuvert((prev) => ({ ...prev, [slideActive._uid]: !prev[slideActive._uid] }))}
+                    >
+                      {t.ui.drawing}
+                    </button>
+                  )}
+                  {LAYOUTS_CHART.includes(slideActive.layout) && (
+                    <button
+                      type="button"
+                      aria-expanded={Boolean(donneesOuvertes[slideActive._uid])}
+                      className={`nn-btn ${donneesOuvertes[slideActive._uid] ? "nn-btn-soft" : "nn-btn-secondary"}`}
+                      onClick={() => setDonneesOuvertes((prev) => ({ ...prev, [slideActive._uid]: !prev[slideActive._uid] }))}
+                    >
+                      {t.step2.btnData}
+                    </button>
+                  )}
+                  {slideActive.layout === "split_visual" && (
+                    <button
+                      type="button"
+                      aria-expanded={Boolean(diagrammeOuvert[slideActive._uid])}
+                      className={`nn-btn ${diagrammeOuvert[slideActive._uid] ? "nn-btn-soft" : "nn-btn-secondary"}`}
+                      onClick={() => setDiagrammeOuvert((prev) => ({ ...prev, [slideActive._uid]: !prev[slideActive._uid] }))}
+                    >
+                      {t.step2.btnDiagram}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-expanded={reformulationOuverteUid === slideActive._uid}
+                    className="nn-btn border-0 bg-ia-soft text-ia hover:opacity-90"
+                    onClick={() => {
+                      setReformulationOuverteUid(reformulationOuverteUid === slideActive._uid ? null : slideActive._uid);
+                      setConsigneReformulation("");
+                    }}
+                  >
+                    {reformulationEnCoursUid === slideActive._uid ? t.step2.focusRewriteBusy : t.step2.btnRewrite}
+                  </button>
+                  <button
+                    type="button"
+                    aria-expanded={Boolean(notesOuvertes[slideActive._uid])}
+                    className={`nn-btn ${notesOuvertes[slideActive._uid] ? "nn-btn-soft" : "nn-btn-secondary"}`}
+                    onClick={() => setNotesOuvertes((prev) => ({ ...prev, [slideActive._uid]: !prev[slideActive._uid] }))}
+                  >
+                    {t.step2.btnNotes}
+                  </button>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      className="nn-icon-btn"
+                      aria-haspopup="menu"
+                      aria-expanded={menuCarteOuvertUid === slideActive._uid}
+                      aria-label={t.step2.moreActionsTitle}
+                      title={t.step2.moreActionsTitle}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMenuCarteOuvertUid(menuCarteOuvertUid === slideActive._uid ? null : slideActive._uid);
+                      }}
+                    >
+                      <Icone nom="points" />
+                    </button>
+                    {menuCarteOuvertUid === slideActive._uid && (
+                      <MenuActions
+                        className="bottom-12 right-0 min-w-[220px]"
+                        onFermer={() => setMenuCarteOuvertUid(null)}
+                        actions={[
+                          {
+                            label: t.ui.moveUp,
+                            disabled: (slideActive.is_appendix ? slidesAnnexes : slidesPrincipales)[0]?._uid === slideActive._uid,
+                            onClick: () => deplacerParDelta(slideActive._uid, -1),
+                          },
+                          {
+                            label: t.ui.moveDown,
+                            disabled:
+                              (slideActive.is_appendix ? slidesAnnexes : slidesPrincipales).slice(-1)[0]?._uid ===
+                              slideActive._uid,
+                            onClick: () => deplacerParDelta(slideActive._uid, 1),
+                          },
+                          { label: t.ui.duplicate, onClick: () => dupliquerSlide(slideActive._uid) },
+                          {
+                            label: slideActive.is_appendix ? t.ui.toMain : t.ui.toAppendix,
+                            onClick: () =>
+                              modifierSlideParUid(slideActive._uid, { is_appendix: !slideActive.is_appendix }, true),
+                          },
+                          {
+                            label: t.ui.deleteSlide,
+                            danger: true,
+                            separe: true,
+                            disabled: storyboard.slides.length <= 1,
+                            onClick: () => supprimerSlide(slideActive._uid),
+                          },
+                        ]}
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {galerieOuverte && galerieImages.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    <span className="text-[13px] text-ink-subtle">{t.ui.imagesHelp}</span>
+                    <div className="flex gap-3 overflow-x-auto pb-1">
+                      {galerieImages.map((img) => (
+                        <button
+                          key={img.id}
+                          type="button"
+                          draggable
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData(MIME_IMAGE_GALERIE, img.data_url);
+                            e.dataTransfer.effectAllowed = "copy";
+                          }}
+                          onClick={() => appliquerImageGalerie(img)}
+                          title={img.name}
+                          aria-label={t.ui.useImage(img.name)}
+                          className="w-[132px] flex-none overflow-hidden rounded-md border border-line bg-surface-2 p-0 transition-colors hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+                        >
+                          <img src={img.data_url} alt="" className="block aspect-video w-full object-cover" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {slideActive.layout === "custom_visual" && customSvgOuvert[slideActive._uid] && (
+                  <EditeurCustomVisual
+                    uid={slideActive._uid}
+                    customSvg={slideActive.custom_svg ?? ""}
+                    imagePrompt={slideActive.image_prompt ?? ""}
+                    onChange={(patch) => modifierSlideParUid(slideActive._uid, patch, false)}
+                    onClose={() => setCustomSvgOuvert((prev) => ({ ...prev, [slideActive._uid]: false }))}
+                  />
+                )}
+
+                {LAYOUTS_CHART.includes(slideActive.layout) && donneesOuvertes[slideActive._uid] && (
+                  <EditeurChartData
+                    uid={slideActive._uid}
+                    slide={slideActive}
+                    onChange={(patch) => modifierSlideParUid(slideActive._uid, patch, false)}
+                    onClose={() => setDonneesOuvertes((prev) => ({ ...prev, [slideActive._uid]: false }))}
+                  />
+                )}
+
+                {slideActive.layout === "split_visual" && diagrammeOuvert[slideActive._uid] && (
+                  <EditeurDiagramme
+                    uid={slideActive._uid}
+                    code={slideActive.diagram_code ?? ""}
+                    onChange={(code) =>
+                      modifierSlideParUid(slideActive._uid, { diagram_code: code || null, image_data: null }, false)
+                    }
+                    onClose={() => setDiagrammeOuvert((prev) => ({ ...prev, [slideActive._uid]: false }))}
+                  />
+                )}
+
+                {notesOuvertes[slideActive._uid] && (
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="notes-slide" className="text-[13px] font-medium text-ink-muted">
+                      {t.ui.notesLabel(formaterDuree(estimerSecondesSlide(slideActive)))}
+                    </label>
+                    <textarea
+                      id="notes-slide"
+                      className="nn-input min-h-[96px] py-2 text-sm"
+                      value={slideActive.speaker_notes}
+                      onChange={(e) => modifierSlideParUid(slideActive._uid, { speaker_notes: e.target.value }, false)}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Panneau Apparence : palettes, thèmes, transition */}
             {apparenceOuverte && (
-              <div className="flex flex-col gap-4 rounded-md border border-line bg-surface-2 p-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-bold text-ink-muted">{t.step2.builtinPalettes}</span>
-                  {STYLES_DECK.map((s) => {
-                    const actif = !themePersonnaliseActif && deckStyle === s.value;
-                    const loc = t.styles[s.value];
-                    return (
-                      <button
-                        key={s.value}
-                        type="button"
-                        onClick={() => selectionnerStyleIntegree(s.value)}
-                        title={loc.description}
-                        className={`nn-btn min-h-[36px] px-3 text-xs ${actif ? "nn-btn-primary" : "nn-btn-secondary"}`}
-                        aria-pressed={actif}
-                      >
-                        {loc.label}
-                      </button>
-                    );
-                  })}
+              <aside
+                id="panneau-apparence"
+                aria-labelledby="titre-apparence"
+                className={`nn-card flex flex-col gap-5 p-5 lg:flex-none ${editeurThemeOuvert ? "lg:w-[560px]" : "lg:w-[340px]"}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h2 id="titre-apparence" className="m-0 text-[19px] font-bold text-ink">
+                    {t.step2.appearance}
+                  </h2>
+                  <button
+                    type="button"
+                    className="nn-icon-btn"
+                    aria-label={t.ui.closePanel}
+                    onClick={() => setApparenceOuverte(false)}
+                  >
+                    <Icone nom="fermer" />
+                  </button>
+                </div>
+
+                <div className="flex flex-col gap-2.5">
+                  <span className="text-sm font-bold text-ink">{t.ui.palette}</span>
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-3.5">
+                    {STYLES_DECK.map((s) => {
+                      const actif = !themePersonnaliseActif && deckStyle === s.value;
+                      const loc = t.styles[s.value];
+                      return (
+                        <button
+                          key={s.value}
+                          type="button"
+                          onClick={() => selectionnerStyleIntegree(s.value)}
+                          title={loc.description}
+                          aria-pressed={actif}
+                          className="flex cursor-pointer flex-col gap-1.5 border-0 bg-transparent p-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                        >
+                          <ApercuPalette style={s.value} accent={customAccent} actif={actif} />
+                          <span className={`text-[13px] ${actif ? "font-medium text-accent" : "text-ink-muted"}`}>
+                            {loc.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                   {!themePersonnaliseActif && deckStyle === "corporate" && (
-                    <label htmlFor="brand-accent-picker" className="flex items-center gap-2 rounded border border-line bg-surface px-3 py-1.5 text-xs text-ink">
-                      <span>{t.step2.brandColor}</span>
+                    <label htmlFor="brand-accent-picker" className="flex items-center gap-2 text-sm text-ink">
                       <input
                         id="brand-accent-picker"
                         type="color"
@@ -2571,14 +2455,15 @@ const AtelierSlideForge: React.FC<{
                           setCustomAccent(e.target.value.toUpperCase());
                           setHtmlObsolete(true);
                         }}
-                        className="h-5 w-7 cursor-pointer border-0 bg-transparent p-0"
+                        className="h-8 w-10 cursor-pointer rounded border border-line-strong bg-transparent p-0.5"
                       />
+                      {t.ui.brandColor}
                     </label>
                   )}
                 </div>
 
                 <SectionThemesPersonnalises
-                  idPrefix="etape2"
+                  idPrefix="apparence"
                   themes={customThemes}
                   activeThemeId={themePersonnaliseActif?.id ?? null}
                   editeurOuvert={editeurThemeOuvert}
@@ -2602,14 +2487,12 @@ const AtelierSlideForge: React.FC<{
                   onErreur={setErreur}
                 />
 
-                <div className="flex flex-wrap items-center gap-5 border-t border-line pt-3">
-                  <div className="flex items-center gap-2">
-                    <label htmlFor="deck-transition" className="text-xs font-medium text-ink-muted">
-                      {t.step2.transitionLabel}
-                    </label>
+                <div className="flex flex-col gap-3 border-t border-line pt-4">
+                  <label htmlFor="deck-transition" className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+                    {t.ui.transition}
                     <select
                       id="deck-transition"
-                      className="nn-input min-h-[36px] w-auto py-1 text-xs"
+                      className="nn-input font-normal"
                       value={deckTransition}
                       onChange={(e) => {
                         setDeckTransition(e.target.value as DeckTransition);
@@ -2622,9 +2505,8 @@ const AtelierSlideForge: React.FC<{
                         </option>
                       ))}
                     </select>
-                  </div>
-
-                  <label className="nn-check text-xs">
+                  </label>
+                  <label className="nn-check">
                     <input
                       type="checkbox"
                       checked={progressiveReveal}
@@ -2633,545 +2515,220 @@ const AtelierSlideForge: React.FC<{
                         setHtmlObsolete(true);
                       }}
                     />
-                    <span>{t.step2.progressiveReveal}</span>
+                    <span>{t.ui.reveal}</span>
                   </label>
                 </div>
-              </div>
+              </aside>
             )}
-
-            {/* Ligne de synthèse (Coach rythme + repères d'édition) */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-ink-muted">
-              <span>
-                {t.step2.editTipStart} <strong className="text-ink">⠿</strong> {t.step2.editTipMid}{" "}
-                <strong className="text-ink">⋯</strong> {t.step2.editTipEnd}
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="nn-chip">{t.step2.slidesCount(statsRythme.principales, statsRythme.annexes)}</span>
-                <span
-                  className={`nn-chip ${
-                    Math.abs(statsRythme.ecartSecondes) <= 120
-                      ? "nn-chip-success"
-                      : statsRythme.ecartSecondes > 120
-                        ? "nn-chip-warning"
-                        : "nn-chip-ia"
-                  }`}
-                  title={t.step2.paceCoachTitle}
-                >
-                  {t.step2.paceCoach(formaterDuree(statsRythme.secondesTotales), durationMinutes)}
-                </span>
-              </div>
-            </div>
           </div>
-
-          {/* Galerie d'images extraites automatiquement du document */}
-          {galerieImages.length > 0 && (
-            <div className="nn-card flex flex-col gap-3 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-bold text-ink">{t.step2.galleryTitle}</span>
-                  <span className="nn-chip nn-chip-ia">{t.step2.galleryCount(galerieImages.length)}</span>
-                  <span className="text-xs text-ink-muted">{t.step2.galleryHint}</span>
-                </div>
-                <button
-                  type="button"
-                  aria-expanded={galerieOuverte}
-                  className="nn-btn nn-btn-secondary min-h-[36px] px-3 text-xs"
-                  onClick={() => setGalerieOuverte((v) => !v)}
-                >
-                  {galerieOuverte ? t.step2.galleryHide : t.step2.galleryShow}
-                </button>
-              </div>
-              {galerieOuverte && (
-                <div className="flex gap-3 overflow-x-auto pb-1">
-                  {galerieImages.map((img) => (
-                    <button
-                      key={img.id}
-                      type="button"
-                      draggable
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData(MIME_IMAGE_GALERIE, img.data_url);
-                        e.dataTransfer.effectAllowed = "copy";
-                      }}
-                      onClick={() => appliquerImageGalerie(img)}
-                      title={t.step2.galleryItemTitle}
-                      className="flex w-[148px] flex-none flex-col gap-1.5 rounded-md border border-line bg-surface-2 p-1.5 text-left transition-colors hover:border-accent hover:bg-accent-softer focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
-                    >
-                      <img src={img.data_url} alt={img.name} className="aspect-video w-full rounded object-cover" />
-                      <span className="truncate text-xs font-medium text-ink-muted">{img.name}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* MODE 1 : VUE D'ENSEMBLE EN GRILLE (Principales puis section dédiée Annexes Q&A) */}
-          {modeVue === "grille" && (
-            <div className="flex flex-col gap-6">
-              <div className="grid gap-5 lg:grid-cols-2">
-                {slidesPrincipales.map((slide, idx) => renderCarteGrille(slide, idx, slidesPrincipales.length))}
-
-                <button
-                  type="button"
-                  onClick={() => ajouterSlide(false)}
-                  className="nn-card flex min-h-[260px] flex-col items-center justify-center gap-2 border-2 border-dashed border-line-dashed bg-surface-2 p-6 text-center transition-colors hover:border-accent hover:bg-accent-softer focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
-                >
-                  <span className="text-2xl font-bold text-accent">+</span>
-                  <span className="text-sm font-bold text-ink">{t.step2.addSlideTitle}</span>
-                  <span className="text-xs text-ink-muted">{t.step2.addSlideSub}</span>
-                </button>
-              </div>
-
-              {/* Section dédiée Slides d'annexe (Q&A) */}
-              <div className="flex flex-col gap-4 border-t border-line pt-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="m-0 text-base font-bold text-ink">
-                      {t.step2.appendixSectionTitle(slidesAnnexes.length)}
-                    </h2>
-                    <p className="m-0 mt-0.5 text-xs text-ink-muted">{t.step2.appendixSectionSub}</p>
-                  </div>
-                  <button
-                    type="button"
-                    className="nn-btn nn-btn-secondary min-h-[36px] px-3.5 text-xs"
-                    onClick={() => ajouterSlide(true)}
-                  >
-                    {t.step2.addAppendix}
-                  </button>
-                </div>
-
-                {slidesAnnexes.length > 0 && (
-                  <div className="grid gap-5 lg:grid-cols-2">
-                    {slidesAnnexes.map((slide, idx) => renderCarteGrille(slide, idx, slidesAnnexes.length))}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* MODE 2 : FOCUS 16:9 */}
-          {modeVue === "focus" && slideActive && (
-            <div className="flex flex-col gap-5">
-              <article className="nn-card flex flex-col gap-4 p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="nn-chip bg-accent-soft font-bold text-accent-ink">
-                      {slideActive.is_appendix
-                        ? t.step2.focusAppendix
-                        : t.step2.focusSlideCounter(slideActiveIdx + 1, slidesPrincipales.length)}
-                    </span>
-                    <select
-                      aria-label={t.step2.focusLayoutAria}
-                      className="nn-input min-h-[36px] w-auto"
-                      value={slideActive.layout}
-                      onChange={(e) => changerLayoutSlide(slideActive._uid, e.target.value as SlideLayout)}
-                    >
-                      {LAYOUTS.map((l) => (
-                        <option key={l.value} value={l.value}>
-                          {t.layouts[l.value]}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="nn-segmented" role="group" aria-label={t.step2.focusThemeAria}>
-                      <button
-                        type="button"
-                        aria-pressed={slideActive.theme === "dark"}
-                        onClick={() => modifierSlideParUid(slideActive._uid, { theme: "dark" }, true)}
-                      >
-                        {t.step2.dark}
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={slideActive.theme === "light"}
-                        onClick={() => modifierSlideParUid(slideActive._uid, { theme: "light" }, true)}
-                      >
-                        {t.step2.light}
-                      </button>
-                    </div>
-                    <span
-                      className={`nn-chip ${
-                        compterMotsVisibles(slideActive) <= 20 ? "nn-chip-success" : "nn-chip-warning"
-                      }`}
-                    >
-                      {t.step2.wordsShort(compterMotsVisibles(slideActive))}
-                    </span>
-                    <span className="nn-chip">~{formaterDuree(estimerSecondesSlide(slideActive))}</span>
-                    {debordements[slideActive._uid] && (
-                      <span className="nn-chip nn-chip-danger">{t.step2.overflowBadge}</span>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      aria-expanded={reformulationOuverteUid === slideActive._uid}
-                      className={`nn-btn min-h-[36px] px-3 text-xs ${
-                        reformulationOuverteUid === slideActive._uid ? "nn-btn-primary" : "nn-btn-soft"
-                      }`}
-                      onClick={() => {
-                        setReformulationOuverteUid(
-                          reformulationOuverteUid === slideActive._uid ? null : slideActive._uid,
-                        );
-                        setConsigneReformulation("");
-                      }}
-                    >
-                      {reformulationEnCoursUid === slideActive._uid ? t.step2.focusRewriteBusy : t.step2.btnRewrite}
-                    </button>
-                    <button
-                      type="button"
-                      className={`nn-btn min-h-[36px] px-3 text-xs ${slideActive.is_appendix ? "nn-btn-primary" : "nn-btn-secondary"}`}
-                      onClick={() =>
-                        modifierSlideParUid(slideActive._uid, { is_appendix: !slideActive.is_appendix }, true)
-                      }
-                    >
-                      {slideActive.is_appendix ? t.step2.focusAppendixOn : t.step2.focusAppendixOff}
-                    </button>
-                    <button
-                      type="button"
-                      className="nn-btn nn-btn-secondary min-h-[36px] px-3 text-xs"
-                      disabled={slideActiveIdx === 0}
-                      onClick={() => setSlideActiveUid(storyboard.slides[slideActiveIdx - 1]._uid)}
-                    >
-                      {t.step2.prev}
-                    </button>
-                    <button
-                      type="button"
-                      className="nn-btn nn-btn-secondary min-h-[36px] px-3 text-xs"
-                      disabled={slideActiveIdx >= storyboard.slides.length - 1}
-                      onClick={() => setSlideActiveUid(storyboard.slides[slideActiveIdx + 1]._uid)}
-                    >
-                      {t.step2.next}
-                    </button>
-                    <button
-                      type="button"
-                      className="nn-btn nn-btn-secondary min-h-[36px] px-3 text-xs text-danger-text"
-                      disabled={storyboard.slides.length <= 1}
-                      onClick={() => supprimerSlide(slideActive._uid)}
-                    >
-                      {t.step2.deleteBtn}
-                    </button>
-                  </div>
-                </div>
-
-                {reformulationOuverteUid === slideActive._uid && (
-                  <PanneauReformulation
-                    uid={slideActive._uid}
-                    enCours={reformulationEnCoursUid === slideActive._uid}
-                    consigne={consigneReformulation}
-                    onConsigneChange={setConsigneReformulation}
-                    onSubmit={(txt) => void reformulerSlide(slideActive._uid, txt)}
-                    onClose={() => setReformulationOuverteUid(null)}
-                  />
-                )}
-
-                <SlideCanvas
-                  slide={slideActive}
-                  deckStyle={deckStyle}
-                  customAccent={customAccent}
-                  customTheme={themePersonnaliseActif}
-                  subtitleFallback={slideActiveIdx === 0 ? storyboard.subtitle : ""}
-                  editable
-                  onChange={(patch) => modifierSlideParUid(slideActive._uid, patch, false)}
-                  onError={setErreur}
-                  onOverflowChange={(ov) =>
-                    setDebordements((prev) =>
-                      prev[slideActive._uid] === ov ? prev : { ...prev, [slideActive._uid]: ov },
-                    )
-                  }
-                />
-
-                {slideActive.layout === "custom_visual" && (
-                  <EditeurCustomVisual
-                    uid={slideActive._uid}
-                    customSvg={slideActive.custom_svg ?? ""}
-                    imagePrompt={slideActive.image_prompt ?? ""}
-                    onChange={(patch) => modifierSlideParUid(slideActive._uid, patch, false)}
-                  />
-                )}
-
-                {LAYOUTS_CHART.includes(slideActive.layout) && (
-                  <EditeurChartData
-                    uid={slideActive._uid}
-                    slide={slideActive}
-                    onChange={(patch) => modifierSlideParUid(slideActive._uid, patch, false)}
-                  />
-                )}
-
-                {slideActive.layout === "split_visual" && (
-                  <EditeurDiagramme
-                    uid={slideActive._uid}
-                    code={slideActive.diagram_code ?? ""}
-                    onChange={(code) =>
-                      modifierSlideParUid(slideActive._uid, { diagram_code: code || null, image_data: null }, false)
-                    }
-                  />
-                )}
-
-                <div className="flex flex-col gap-1.5 border-t border-line pt-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <label htmlFor="notes-focus" className="text-xs font-medium text-ink-muted">
-                      {t.step2.focusNotesLabel(slideActiveIdx + 1)}
-                    </label>
-                    <span className="font-mono text-xs text-accent">
-                      {t.step2.focusDuration(formaterDuree(estimerSecondesSlide(slideActive)))}
-                    </span>
-                  </div>
-                  <textarea
-                    id="notes-focus"
-                    className="nn-input min-h-[92px] py-2 text-sm"
-                    value={slideActive.speaker_notes}
-                    onChange={(e) =>
-                      modifierSlideParUid(slideActive._uid, { speaker_notes: e.target.value }, false)
-                    }
-                    placeholder={t.step2.focusNotesPh}
-                  />
-                </div>
-              </article>
-
-              {/* Bandeau d'aperçu glisser-déposer */}
-              <div className="nn-card flex flex-col gap-3 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wide text-ink-muted">
-                    {t.step2.allSlidesStrip(storyboard.slides.length)}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      className="nn-btn nn-btn-secondary min-h-[36px] px-3 text-xs"
-                      disabled={slideActiveIdx === 0}
-                      onClick={() => deplacerParDelta(slideActive._uid, -1)}
-                    >
-                      {t.step2.moveBeforeShort}
-                    </button>
-                    <button
-                      type="button"
-                      className="nn-btn nn-btn-secondary min-h-[36px] px-3 text-xs"
-                      disabled={slideActiveIdx >= storyboard.slides.length - 1}
-                      onClick={() => deplacerParDelta(slideActive._uid, 1)}
-                    >
-                      {t.step2.moveAfterShort}
-                    </button>
-                    <button
-                      type="button"
-                      className="nn-btn nn-btn-soft min-h-[36px] px-3 text-xs"
-                      onClick={() => setModeVue("grille")}
-                    >
-                      {t.step2.gridView}
-                    </button>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">
-                  {storyboard.slides.map((s, idx) => {
-                    const active = s._uid === slideActive._uid;
-                    const estCible =
-                      slideCibleDropUid === s._uid && slideGlisseeUid !== null && slideGlisseeUid !== s._uid;
-                    return (
-                      <button
-                        key={s._uid}
-                        type="button"
-                        draggable
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData(MIME_SLIDE_DND, s._uid);
-                          e.dataTransfer.effectAllowed = "move";
-                          setSlideGlisseeUid(s._uid);
-                        }}
-                        onDragOver={(e) => {
-                          if (!e.dataTransfer.types.includes(MIME_SLIDE_DND)) return;
-                          e.preventDefault();
-                          setSlideCibleDropUid(s._uid);
-                        }}
-                        onDrop={(e) => {
-                          const srcUid = e.dataTransfer.getData(MIME_SLIDE_DND);
-                          if (!srcUid) return;
-                          e.preventDefault();
-                          setSlideGlisseeUid(null);
-                          setSlideCibleDropUid(null);
-                          reordonnerParUid(srcUid, s._uid);
-                        }}
-                        onDragEnd={() => {
-                          setSlideGlisseeUid(null);
-                          setSlideCibleDropUid(null);
-                        }}
-                        onClick={() => setSlideActiveUid(s._uid)}
-                        className={`flex cursor-grab flex-col gap-1.5 rounded-md border p-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus active:cursor-grabbing ${
-                          estCible
-                            ? "border-accent bg-accent-soft"
-                            : active
-                              ? "border-accent bg-accent-softer"
-                              : "border-line bg-surface-2 hover:bg-surface-3"
-                        }`}
-                      >
-                        <SlideCanvas
-                          slide={s}
-                          deckStyle={deckStyle}
-                          customAccent={customAccent}
-                          customTheme={themePersonnaliseActif}
-                          subtitleFallback={idx === 0 ? storyboard.subtitle : ""}
-                          editable={false}
-                        />
-                        <span className={`truncate text-xs font-medium ${active ? "text-accent-ink" : "text-ink-muted"}`}>
-                          {s.is_appendix ? "Q&A · " : `${idx + 1}. `}
-                          {s.headline || s.layout}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
         </section>
       )}
 
-      {/* ==================== ÉTAPE 3 : APERÇU IFRAME, PDF & TÉLÉCHARGEMENT ==================== */}
-      {etape === 3 && (
-        <section className="flex flex-col gap-5">
-          <div className="nn-card flex flex-wrap items-center justify-between gap-4 p-5">
-            <div className="flex flex-col gap-1">
-              <h2 className="m-0 text-lg font-bold text-ink">{storyboard?.title ?? t.step3.readyTitle}</h2>
-              <p className="m-0 text-sm text-ink-muted">
-                {t.step3.hint1} <strong className="text-ink">← / → / Space</strong> {t.step3.hintNav} ·{" "}
-                <strong className="text-ink">S</strong> {t.step3.hintPresenter} ·{" "}
-                <strong className="text-ink">O / G</strong> {t.step3.hintOverview} ·{" "}
-                <strong className="text-ink">?</strong> {t.step3.hintHelp}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className="nn-btn nn-btn-soft" onClick={() => setEtape(2)}>
-                {t.step3.backToStudio}
-              </button>
-              <button
-                type="button"
-                className="nn-btn nn-btn-secondary"
-                disabled={renduEnCours || !storyboard}
-                onClick={() => void exporterMemoOral(storyboard)}
-              >
-                {t.step3.cueCard}
-              </button>
-              <button
-                type="button"
-                className="nn-btn nn-btn-secondary"
-                disabled={!htmlDeck}
-                onClick={() => {
-                  const win = iframeApercuRef.current?.contentWindow;
-                  if (win) {
-                    win.focus();
-                    win.print();
-                  } else if (htmlDeck) {
-                    imprimerHtmlEnPdf(htmlDeck);
-                  }
-                }}
-              >
-                {t.step3.exportPdf}
-              </button>
-              <button type="button" className="nn-btn nn-btn-secondary" onClick={ouvrirNouvelOnglet} disabled={!htmlDeck}>
-                {t.step3.openNewTab}
-              </button>
-              <button
-                type="button"
-                className="nn-btn nn-btn-primary"
-                onClick={() =>
-                  telechargerFichier(
-                    htmlDeck,
-                    `${slugifier(storyboard?.title ?? "presentation-slideforge")}.html`,
-                    "text/html;charset=utf-8",
-                  )
-                }
-                disabled={!htmlDeck}
-              >
-                {t.step3.downloadHtml}
-              </button>
-            </div>
-          </div>
+      {chargementActif === "rendu" && !presentationOuverte && <BarreChargement mode="rendu" />}
 
-          {/* Personnalisation visuelle & Studio de thèmes personnalisés (aperçu live dans l'iframe) */}
-          <div className="nn-card flex flex-col gap-4 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-col gap-0.5">
-                <h3 className="m-0 text-sm font-bold text-ink">{t.step3.customTitle}</h3>
-                <p className="m-0 text-xs text-ink-muted">{t.step3.customSub}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                {synchroApercuEnCours && <span className="nn-chip nn-chip-ia">{t.step3.syncing}</span>}
-                {themePersonnaliseActif && (
-                  <span className="nn-chip bg-accent-soft text-accent-ink">
-                    {t.step3.activeTheme(themePersonnaliseActif.name)}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold text-ink-muted">{t.step2.builtinPalettes}</span>
-              {STYLES_DECK.map((s) => {
-                const actif = !themePersonnaliseActif && deckStyle === s.value;
-                const loc = t.styles[s.value];
-                return (
-                  <button
-                    key={s.value}
-                    type="button"
-                    onClick={() => selectionnerStyleIntegree(s.value)}
-                    title={loc.description}
-                    className={`nn-btn min-h-[36px] px-3 text-xs ${actif ? "nn-btn-primary" : "nn-btn-secondary"}`}
-                    aria-pressed={actif}
-                  >
-                    {loc.label}
-                  </button>
-                );
-              })}
-              {!themePersonnaliseActif && deckStyle === "corporate" && (
-                <label htmlFor="export-brand-accent" className="flex items-center gap-2 rounded border border-line bg-surface-2 px-3 py-1.5 text-xs text-ink">
-                  <span>{t.step2.brandColor}</span>
-                  <input
-                    id="export-brand-accent"
-                    type="color"
-                    value={customAccent}
-                    onChange={(e) => {
-                      setCustomAccent(e.target.value.toUpperCase());
-                      setHtmlObsolete(true);
-                    }}
-                    className="h-5 w-7 cursor-pointer border-0 bg-transparent p-0"
-                  />
-                </label>
-              )}
-            </div>
-
-            <SectionThemesPersonnalises
-              idPrefix="etape3"
-              themes={customThemes}
-              activeThemeId={themePersonnaliseActif?.id ?? null}
-              editeurOuvert={editeurThemeOuvert}
-              brouillon={themeBrouillon}
-              sauvegardeEnCours={sauvegardeThemeEnCours}
-              suppressionThemeId={suppressionThemeId}
-              onSelect={selectionnerThemePersonnalise}
-              onNouveau={ouvrirNouveauTheme}
-              onModifier={ouvrirEditionTheme}
-              onSupprimer={(theme) => void supprimerThemePersonnalise(theme)}
-              onChangeBrouillon={(patch) => {
-                setThemeBrouillon((prev) => (prev ? { ...prev, ...patch } : prev));
-                setHtmlObsolete(true);
-              }}
-              onEnregistrer={() => void sauvegarderThemeBrouillon()}
-              onFermerEditeur={() => {
-                setEditeurThemeOuvert(false);
-                setThemeBrouillon(null);
-                setHtmlObsolete(true);
-              }}
-              onErreur={setErreur}
-            />
-          </div>
-
-          <div className="nn-card overflow-hidden p-3">
+      {/* ==================== PRÉSENTATION PLEIN ÉCRAN ==================== */}
+      {presentationOuverte && (
+        <div role="dialog" aria-modal="true" aria-label={t.ui.presentationAria} className="fixed inset-0 z-50 bg-black">
+          {htmlDeck && !renduEnCours ? (
             <iframe
-              ref={iframeApercuRef}
               title={storyboard?.title ?? t.step3.iframeDefaultTitle}
               srcDoc={htmlDeck}
-              className="aspect-video w-full rounded border border-line bg-surface"
+              className="h-full w-full border-0"
               allowFullScreen
+              onLoad={(e) => e.currentTarget.contentWindow?.focus()}
             />
+          ) : (
+            <div className="flex h-full items-center justify-center text-sm text-white/80">{t.ui.preparing}</div>
+          )}
+          <button
+            type="button"
+            onClick={fermerPresentation}
+            className="absolute left-4 top-4 min-h-[40px] rounded-lg border border-white/30 bg-black/50 px-3.5 text-sm font-medium text-white opacity-60 transition-opacity hover:opacity-100 focus-visible:opacity-100"
+          >
+            {t.ui.exitPresentation}
+          </button>
+        </div>
+      )}
+    </>
+  );
+};
+
+/* ==================== Petits composants de l'atelier ==================== */
+
+// Aperçu d'une palette intégrée : une moitié sombre, une moitié claire, avec les vraies couleurs des slides
+const ApercuPalette: React.FC<{ style: DeckStyle; accent: string; actif: boolean }> = ({ style, accent, actif }) => {
+  const moitie = (theme: SlideTheme) => (
+    <div
+      className="sf-slide"
+      data-theme={theme}
+      style={{ width: "50%", height: "100%", padding: "0 10px", justifyContent: "center", gap: 5 }}
+    >
+      <span style={{ fontFamily: "var(--sf-font-display)", fontWeight: 700, fontSize: 15, lineHeight: 1, color: "var(--s-ink)" }}>
+        Aa
+      </span>
+      <span style={{ display: "block", width: 22, height: 3, borderRadius: 2, background: "var(--s-accent)" }} />
+    </div>
+  );
+  return (
+    <div
+      aria-hidden="true"
+      className={`sf-canvas-stage flex overflow-hidden rounded-lg ${actif ? "ring-2 ring-accent ring-offset-2 ring-offset-surface" : "ring-1 ring-line"}`}
+      data-deck-style={style}
+      style={{
+        position: "relative",
+        width: "100%",
+        height: 52,
+        transform: "none",
+        ...(style === "corporate" ? ({ "--brand-accent": accent } as React.CSSProperties) : {}),
+      }}
+    >
+      {moitie("dark")}
+      {moitie("light")}
+    </div>
+  );
+};
+
+type NomIcone =
+  | "annuler"
+  | "retablir"
+  | "palette"
+  | "chevronBas"
+  | "chevronDroite"
+  | "lecture"
+  | "fichier"
+  | "points"
+  | "fermer";
+
+const Icone: React.FC<{ nom: NomIcone; taille?: number }> = ({ nom, taille = 18 }) => {
+  const traits: Record<NomIcone, React.ReactNode> = {
+    annuler: (
+      <>
+        <path d="M9 14L4 9l5-5" />
+        <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
+      </>
+    ),
+    retablir: (
+      <>
+        <path d="M15 14l5-5-5-5" />
+        <path d="M20 9H10a6 6 0 0 0 0 12h3" />
+      </>
+    ),
+    palette: (
+      <>
+        <circle cx="13.5" cy="6.5" r="1.5" />
+        <circle cx="17.5" cy="10.5" r="1.5" />
+        <circle cx="8.5" cy="7.5" r="1.5" />
+        <path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A5.6 5.6 0 0 0 22 9.8C22 5.5 17.5 2 12 2z" />
+      </>
+    ),
+    chevronBas: <path d="M6 9l6 6 6-6" />,
+    chevronDroite: <path d="M9 6l6 6-6 6" />,
+    lecture: <path d="M7 4l13 8-13 8z" fill="currentColor" />,
+    fichier: (
+      <>
+        <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
+        <path d="M14 3v6h6" />
+      </>
+    ),
+    points: (
+      <>
+        <circle cx="5" cy="12" r="1.6" fill="currentColor" />
+        <circle cx="12" cy="12" r="1.6" fill="currentColor" />
+        <circle cx="19" cy="12" r="1.6" fill="currentColor" />
+      </>
+    ),
+    fermer: <path d="M18 6L6 18M6 6l12 12" />,
+  };
+  return (
+    <svg
+      width={taille}
+      height={taille}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="flex-none"
+    >
+      {traits[nom]}
+    </svg>
+  );
+};
+
+const MenuActions: React.FC<{
+  className?: string;
+  onFermer: () => void;
+  actions: { label: string; onClick: () => void; disabled?: boolean; danger?: boolean; separe?: boolean }[];
+}> = ({ className = "", onFermer, actions }) => (
+  <div
+    role="menu"
+    onClick={(e) => e.stopPropagation()}
+    className={`nn-card absolute z-20 flex flex-col p-1.5 shadow-lg ${className}`}
+  >
+    {actions.map((a) => (
+      <React.Fragment key={a.label}>
+        {a.separe && <div role="separator" className="mx-2 my-1 h-px bg-line" />}
+        <button
+          type="button"
+          role="menuitem"
+          disabled={a.disabled}
+          onClick={() => {
+            onFermer();
+            a.onClick();
+          }}
+          className={`flex min-h-[40px] items-center rounded-md border-0 bg-transparent px-3 text-left text-sm hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-50 ${
+            a.danger ? "text-danger-text" : "text-ink-body"
+          }`}
+        >
+          {a.label}
+        </button>
+      </React.Fragment>
+    ))}
+  </div>
+);
+
+const MessagesAtelier: React.FC<{
+  erreur: string | null;
+  onFermerErreur: () => void;
+  toast: { message: string; peutAnnuler?: boolean } | null;
+  peutAnnuler: boolean;
+  onAnnuler: () => void;
+  onFermerToast: () => void;
+}> = ({ erreur, onFermerErreur, toast, peutAnnuler, onAnnuler, onFermerToast }) => {
+  const { t } = useLang();
+  return (
+    <>
+      {erreur && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded border border-danger bg-danger-soft px-4 py-3 text-sm text-danger-text"
+        >
+          <span>{erreur}</span>
+          <button type="button" className="nn-icon-btn" onClick={onFermerErreur} aria-label={t.head.closeError}>
+            <Icone nom="fermer" taille={16} />
+          </button>
+        </div>
+      )}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-between gap-3 rounded border border-line bg-success-soft px-4 py-2 text-sm text-success-text"
+        >
+          <span>{toast.message}</span>
+          <div className="flex items-center gap-2">
+            {toast.peutAnnuler && peutAnnuler && (
+              <button type="button" className="nn-btn nn-btn-secondary min-h-[36px] px-3" onClick={onAnnuler}>
+                {t.head.undo}
+              </button>
+            )}
+            <button type="button" className="nn-icon-btn" onClick={onFermerToast} aria-label={t.head.closeToast}>
+              <Icone nom="fermer" taille={16} />
+            </button>
           </div>
-        </section>
+        </div>
       )}
     </>
   );
@@ -3216,17 +2773,14 @@ const SectionThemesPersonnalises: React.FC<{
   return (
   <div className="flex flex-col gap-3 border-t border-line pt-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-bold text-ink">{t.themes.sectionTitle}</span>
-        <span className="nn-chip">{t.themes.savedCount(themes.length)}</span>
-      </div>
+      <span className="text-sm font-bold text-ink">{t.themes.sectionTitle}</span>
       <button type="button" className="nn-btn nn-btn-soft min-h-[36px] px-3.5 text-xs" onClick={onNouveau}>
         {t.themes.newThemeBtn}
       </button>
     </div>
 
     {themes.length > 0 ? (
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3">
         {themes.map((theme) => {
           const estActif = activeThemeId === theme.id && !editeurOuvert;
           const enSuppression = suppressionThemeId === theme.id;
@@ -3279,9 +2833,6 @@ const SectionThemesPersonnalises: React.FC<{
                     />
                   )}
                 </div>
-                <span className="text-[11px] text-ink-muted">
-                  {t.themes.cardStyles[theme.card_style]} · {t.themes.bgPatterns[theme.bg_pattern]} · {theme.card_radius}px
-                </span>
               </button>
 
               <div className="flex items-center justify-end gap-1.5 border-t border-line pt-2">
@@ -3305,13 +2856,7 @@ const SectionThemesPersonnalises: React.FC<{
           );
         })}
       </div>
-    ) : (
-      !editeurOuvert && (
-        <p className="m-0 text-xs text-ink-muted">
-          {t.themes.emptyPrefix} <strong className="text-ink">{t.themes.newThemeBtn}</strong> {t.themes.emptySuffix}
-        </p>
-      )
-    )}
+    ) : null}
 
     {editeurOuvert && brouillon && (
       <EditeurThemePersonnalise

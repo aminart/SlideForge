@@ -9,6 +9,12 @@
 - Alertes par slide (`alerts`) : chiffre introuvable dans le document, slide trop chargée, titre trop long, layout
   incomplet. Aussi recalculées après une reformulation si le document est envoyé (`source_markdown`).
 
+### Sécurité
+
+- Les schémas SVG libres (écrits par l'IA ou collés à la main) sont assainis par liste blanche : analyse XML côté
+  serveur, DOMPurify dans l'interface. Les liens, scripts et ressources externes ne passent plus, même masqués par
+  des entités (ex. `javascript&#58;`), ce que le filtrage par expressions régulières laissait passer.
+
 ### Corrigé
 
 - Plus aucune valeur d'exemple dans un deck : un graphique sans données passe à un layout textuel, et le rendu
@@ -19,9 +25,15 @@
 
 ### Modifié
 
+- Icône définitive de SlideForge (teinte « encre ») : une slide et une étincelle ambre, dans le style de la suite.
+  Remplace l'icône provisoire du modèle (`.svg`, `.ico`, `.icns`, favicon et en-tête).
 - `studiodock_ia` n'est plus copié dans l'app : il vient du paquet partagé `studiodock-contrat` (Studio Dock).
   Workflow « Mises à jour de la suite » : chaque jour, PR automatique si Night Navy ou ce contrat ont une nouvelle
   version (tests passés, sans changement de version).
+- Interface simplifiée : deux écrans au lieu de trois étapes. « Préparer » ne garde que le document, le public
+  et la durée (le reste passe dans « Plus d'options ») ; l'« Atelier » montre les miniatures, la slide en grand et
+  ses seuls réglages. Exporter devient un menu, les thèmes vont dans un panneau « Apparence », « Présenter » ouvre
+  la présentation en plein écran, et les modifications s'enregistrent seules dans l'historique.
 ### Ajouté
 
 - Workflows GitHub : tests à chaque push, fabrication de l'exe, et release automatique à la fusion d'une PR qui
