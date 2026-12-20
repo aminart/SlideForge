@@ -144,6 +144,9 @@ LAYOUTS_ORDRE: tuple[SlideLayout, ...] = (
 )
 LAYOUTS_VALIDES = set(LAYOUTS_ORDRE)
 ACTES = ("situation", "tension", "resolution", "conclusion")
+ThemeMode = Literal["auto", "dark", "light"]
+# Slides fortes : avec un thème dominant, ce sont elles qui prennent l'autre thème, comme une ponctuation.
+LAYOUTS_FORTS = frozenset({"big_stat", "quote", "donut_metric"})
 # Au-delà de 3 slides du même thème à la suite, la suivante bascule pour relancer l'attention.
 SERIE_THEME_MAX = 3
 
@@ -438,6 +441,9 @@ class StoryboardRequest(BaseModel):
     slide_count: int | None = Field(default=None, ge=3, le=25)
     include_appendix: bool = True
     language: str = Field(default="fr")
+    # « auto » : le thème change à chaque acte. « dark » / « light » : un thème dominant, l'autre réservé aux slides
+    # fortes (chiffre clé, citation, conclusion).
+    theme_mode: ThemeMode = "auto"
 
 
 class SlideRewriteRequest(BaseModel):
@@ -688,7 +694,7 @@ def _extraire_json(texte: str) -> dict[str, Any]:
     raise ValueError("Le modèle d'IA n'a pas renvoyé un JSON exploitable.")
 
 
-def _normaliser_storyboard(storyboard: Storyboard) -> Storyboard:
+def _normaliser_storyboard(storyboard: Storyboard, theme_mode: ThemeMode = "auto") -> Storyboard:
     """Garantit l'ordre (slides principales puis annexes Q&A), le rythme sombre / clair et l'absence de doublon de
     layout."""
     principales = [s for s in storyboard.slides if not s.is_appendix]
@@ -732,15 +738,30 @@ def _normaliser_storyboard(storyboard: Storyboard) -> Storyboard:
         normalisees.append(mise_a_jour)
         precedent_layout = layout
 
-    normalisees = _rythmer_themes(normalisees)
+    normalisees = _rythmer_themes(normalisees, theme_mode)
     titre = storyboard.title or (normalisees[0].headline if normalisees else "Présentation SlideForge")
     return Storyboard(title=titre, subtitle=storyboard.subtitle, slides=normalisees)
 
 
-def _rythmer_themes(slides: list[Slide]) -> list[Slide]:
+def _themes_dominants(slides: list[Slide], dominant: SlideTheme) -> list[Slide]:
+    """Un thème dominant ; l'autre ponctue les slides fortes et la conclusion. Les annexes gardent le dominant."""
+    autre: SlideTheme = "light" if dominant == "dark" else "dark"
+    principales = [i for i, s in enumerate(slides) if not s.is_appendix]
+    derniere = principales[-1] if len(principales) > 1 else None
+    resultat = []
+    for index, slide in enumerate(slides):
+        forte = not slide.is_appendix and (slide.layout in LAYOUTS_FORTS or index == derniere)
+        resultat.append(slide.model_copy(update={"theme": autre if forte else dominant}))
+    return resultat
+
+
+def _rythmer_themes(slides: list[Slide], theme_mode: ThemeMode = "auto") -> list[Slide]:
     """Rythme sombre / clair par actes : le thème change à chaque nouvel acte et reste le même à l'intérieur, comme
     un chapitre. Sans actes, le choix de l'IA est gardé. Dans les deux cas, une série de plus de SERIE_THEME_MAX
-    slides du même thème est cassée, et les annexes Q&A passent en clair."""
+    slides du même thème est cassée, et les annexes Q&A passent en clair. Avec un thème dominant imposé, voir
+    _themes_dominants."""
+    if theme_mode in {"dark", "light"}:
+        return _themes_dominants(slides, theme_mode)
     principales = [s for s in slides if not s.is_appendix]
     avec_acte = sum(1 for s in principales if s.act)
     par_actes = bool(principales) and avec_acte * 2 >= len(principales)
@@ -1043,7 +1064,7 @@ def _appeler_ia_storyboard(demande: StoryboardRequest) -> Storyboard:
             detail=f"Réponse IA invalide : impossible de construire le storyboard ({exc}).",
         ) from exc
 
-    return _normaliser_storyboard(storyboard)
+    return _normaliser_storyboard(storyboard, demande.theme_mode)
 
 
 def _appeler_ia_reformulation_slide(demande: SlideRewriteRequest) -> Slide:

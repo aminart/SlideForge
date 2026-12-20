@@ -259,7 +259,7 @@
   background: linear-gradient(160deg, #FFFFFF 0%, #F4F4F6 100%);
 }
 
-/* 6. Charte Entreprise (couleur de marque --brand-accent) */
+/* 6. Couleurs de marque (couleur de marque --brand-accent) */
 .sf-canvas-stage[data-deck-style="corporate"] {
   --brand-accent: #0F1D96;
 }

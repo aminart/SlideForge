@@ -66,3 +66,23 @@ def test_deck_reduit_le_texte_trop_long():
     assert "function ajusterTexteSlide" in html
     assert "ajusterTousLesTextes();" in html
     assert ".slide.is-measuring" in html
+
+
+def test_theme_dominant_ponctue_par_les_slides_fortes():
+    layouts = ["hero_title", "contrast", "big_stat", "takeaway", "quote", "contrast", "takeaway"]
+    slides = [
+        {"layout": l, "theme": "light", "act": "tension", "headline": f"Idée {i}", "stat": "42 %",
+         "body_items": ["A : x", "B : y"]}
+        for i, l in enumerate(layouts)
+    ]
+    slides.append({"layout": "takeaway", "theme": "light", "headline": "Annexe", "is_appendix": True})
+    board = _board(slides)
+    sombre = [s.theme for s in backend_main._normaliser_storyboard(board, "dark").slides]
+    assert sombre == ["dark", "dark", "light", "dark", "light", "dark", "light", "dark"]
+    clair = [s.theme for s in backend_main._normaliser_storyboard(board, "light").slides]
+    assert clair == ["light", "light", "dark", "light", "dark", "light", "dark", "light"]
+
+
+def test_storyboard_refuse_un_mode_de_theme_inconnu():
+    r = client.post("/api/storyboard", json={"markdown": "# x", "theme_mode": "sepia"})
+    assert r.status_code == 422

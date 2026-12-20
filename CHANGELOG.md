@@ -14,6 +14,9 @@
 
 - Rythme sombre / clair par actes (situation, tension, résolution, conclusion) au lieu d'une alternance forcée à
   chaque slide ; une série de plus de 3 slides du même thème est cassée ; annexes Q&A en clair.
+- `/api/storyboard` accepte `theme_mode` : `auto` (par actes), ou `dark` / `light` pour un thème dominant, l'autre
+  thème étant réservé aux slides fortes (chiffre clé, citation, jauge, conclusion).
+- Le style « Charte Entreprise » s'appelle désormais « Couleurs de marque » (« Brand colors » en anglais).
 
 ### Modifié
 
