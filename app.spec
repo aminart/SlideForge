@@ -35,9 +35,13 @@ else:
 a = Analysis(
     [os.path.join(SPECPATH, "backend", "launcher.py")],
     pathex=[os.path.join(SPECPATH, "backend")],
-    datas=[(os.path.join(SPECPATH, "frontend", "dist"), "interface"), (os.path.join(SPECPATH, "VERSION"), ".")],
+    datas=[
+        (os.path.join(SPECPATH, "frontend", "dist"), "interface"),
+        (os.path.join(SPECPATH, "backend", "templates"), "templates"),
+        (os.path.join(SPECPATH, "VERSION"), "."),
+    ],
     hiddenimports=collect_submodules("uvicorn"),
-    excludes=["tkinter", "matplotlib", "IPython", "numpy", "pandas"],
+    excludes=["tkinter", "matplotlib", "IPython"],
 )
 pyz = PYZ(a.pure)
 exe = EXE(

@@ -1,10 +1,29 @@
 """Serveur de l'app : l'API sous /api, /health pour Studio Dock, et l'interface compilée pour tout le reste."""
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+import base64
+from datetime import datetime, timezone
+import io
+import json
+import math
+import os
+import re
+import sys
+import tempfile
+import unicodedata
+import uuid
+import zipfile
+from pathlib import Path
+from typing import Any, Literal
+
+import httpx
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markitdown import MarkItDown
+from PIL import Image
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 import studiodock_ia
 from app_info import APP_ID, APP_NAME, VERSION, dossier_interface
@@ -18,7 +37,7 @@ def sante() -> dict[str, str]:
     return {"status": "ok", "app": APP_ID, "name": APP_NAME, "version": VERSION}
 
 
-# --- Exemple d'API : à remplacer par celle de votre app ---------------------------------------------------
+# --- Exemple d'API conservé pour la compatibilité du contrat ---------------------------------------------
 
 class Demande(BaseModel):
     texte: str
@@ -40,6 +59,1563 @@ def ia() -> dict[str, object]:
     if choix is None:
         return {"configure": False}
     return {"configure": True, "connexion": choix.connexion.name, "modele": choix.model, "local": choix.connexion.local}
+
+
+# --- SlideForge : schémas, extraction, storyboard IA et rendu HTML ---------------------------------------
+
+EXTENSIONS_AUTORISEES = {".pdf", ".docx", ".pptx", ".xlsx", ".md"}
+TAILLE_MAX_FICHIER = 25 * 1024 * 1024  # 25 Mo
+
+SlideLayout = Literal[
+    "hero_title",
+    "big_stat",
+    "contrast",
+    "three_pillars",
+    "split_visual",
+    "full_bleed_image",
+    "timeline",
+    "quote",
+    "takeaway",
+    "scale_bars",
+    "donut_metric",
+    "sparkline_trend",
+    "custom_visual",
+]
+SlideTheme = Literal["dark", "light"]
+DeckStyle = Literal["midnight", "editorial", "emerald", "cyber", "monochrome", "corporate"]
+DeckTransition = Literal["cinematic", "morph", "slide", "zoom", "fade"]
+AudiencePreset = Literal["direction", "equipe", "client"]
+DurationMinutes = Literal[5, 15, 30]
+CardStyle = Literal["flat", "border", "shadow", "brutalist"]
+BgPattern = Literal["none", "grid", "dots", "gradient"]
+
+DEFAULT_FONT_HEADING = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif'
+DEFAULT_FONT_BODY = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif'
+TAILLE_MAX_LOGO_DATA_URL = 3 * 1024 * 1024  # 3 Mo en Data URL Base64
+
+AUDIENCE_DIRECTIVES: dict[AudiencePreset, str] = {
+    "direction": (
+        "Audience DIRECTION : approche ultra-synthétique orientée décisions, impact business, ROI, risques majeurs "
+        "et arbitrages attendus. Va droit au but dès les premières slides."
+    ),
+    "equipe": (
+        "Audience ÉQUIPE PROJET : focus sur l'organisation, le process, les jalons concrets, les livrables, "
+        "les responsabilités et les points de coordination opérationnelle."
+    ),
+    "client": (
+        "Audience CLIENT : focus sur les bénéfices concrets, la valeur créée, les preuves chiffrées, "
+        "la réassurance, la simplicité d'adoption et les prochaines étapes claires."
+    ),
+}
+
+DUREE_CONFIG: dict[DurationMinutes, tuple[int, str]] = {
+    5: (
+        6,
+        "Temps de parole 5 MINUTES (5 à 6 slides maximum) : coupe drastique, uniquement l'essentiel décisif, "
+        "notes présentateur très rythmées (~45 secondes par slide, 2 phrases incisives).",
+    ),
+    15: (
+        11,
+        "Temps de parole 15 MINUTES (10 à 12 slides) : équilibre entre synthèse, preuves chiffrées et illustrations, "
+        "notes présentateur fluides (~75 à 90 secondes par slide, 3 à 4 phrases avec transitions).",
+    ),
+    30: (
+        18,
+        "Temps de parole 30 MINUTES (16 à 20 slides) : arc narratif complet avec contexte, preuves, exemples concrets "
+        "et feuille de route détaillée ; notes présentateur riches (~90 à 110 secondes par slide, 4 à 6 phrases).",
+    ),
+}
+
+LAYOUTS_ORDRE: tuple[SlideLayout, ...] = (
+    "hero_title",
+    "big_stat",
+    "contrast",
+    "three_pillars",
+    "split_visual",
+    "full_bleed_image",
+    "timeline",
+    "quote",
+    "takeaway",
+    "scale_bars",
+    "donut_metric",
+    "sparkline_trend",
+    "custom_visual",
+)
+LAYOUTS_VALIDES = set(LAYOUTS_ORDRE)
+
+
+def _nettoyer_svg(brut: str, assurer_viewbox: bool = False) -> str | None:
+    """Assainit un SVG autonome (retire scripts, gestionnaires d'événement et ressources externes)."""
+    texte = brut.strip()
+    if texte.startswith("```"):
+        texte = re.sub(r"^```(?:svg|xml|html)?\s*", "", texte, flags=re.IGNORECASE)
+        texte = re.sub(r"\s*```$", "", texte)
+    if "<svg" not in texte.lower() or "</svg>" not in texte.lower():
+        return None
+    debut = texte.lower().find("<svg")
+    fin = texte.lower().rfind("</svg>") + len("</svg>")
+    svg = texte[debut:fin]
+    svg = re.sub(r"<\s*(script|foreignobject|iframe|object|embed|style)[^>]*>.*?<\s*/\s*\1\s*>", "", svg, flags=re.IGNORECASE | re.DOTALL)
+    svg = re.sub(r"<\s*(script|foreignobject|iframe|object|embed)[^>]*/?\s*>", "", svg, flags=re.IGNORECASE)
+    svg = re.sub(r"\son[a-z]+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", "", svg, flags=re.IGNORECASE)
+    svg = re.sub(r"javascript\s*:", "", svg, flags=re.IGNORECASE)
+    # Supprime toute référence externe (http://, https://, //) dans href / xlink:href / url(...)
+    svg = re.sub(r'\s(?:xlink:)?href\s*=\s*["\']\s*(?:https?:)?//[^"\']*["\']', "", svg, flags=re.IGNORECASE)
+    svg = re.sub(r"url\(\s*['\"]?\s*(?:https?:)?//[^)]+\)", "none", svg, flags=re.IGNORECASE)
+    if assurer_viewbox and "viewbox=" not in svg[:260].lower():
+        svg = re.sub(r"<svg\b", '<svg viewBox="0 0 800 450"', svg, count=1, flags=re.IGNORECASE)
+    return svg.strip() or None
+
+
+def _estimer_secondes_slide(notes: str, headline: str = "") -> int:
+    mots = len((notes or "").split())
+    if mots == 0:
+        mots_titre = len((headline or "").split())
+        return max(15, min(35, mots_titre * 3))
+    # Débit oral confortable : ~135 mots / minute
+    return max(15, int(round((mots / 135.0) * 60.0)))
+
+
+def _formater_duree_fr(secondes: int) -> str:
+    sec = max(0, int(secondes))
+    m, s = divmod(sec, 60)
+    if m == 0:
+        return f"{s} s"
+    if s == 0:
+        return f"{m} min"
+    return f"{m} min {s:02d}"
+
+
+def _parser_nombre_souple(val: Any, defaut: float = 0.0) -> float:
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return float(val)
+    if isinstance(val, str):
+        m = re.search(r"[-+]?\d+(?:[.,]\d+)?", val.replace("\u00a0", "").replace(" ", ""))
+        if m:
+            try:
+                return float(m.group(0).replace(",", "."))
+            except ValueError:
+                pass
+    return defaut
+
+
+class ChartDataItem(BaseModel):
+    label: str
+    value: float
+    display_value: str = ""
+    highlight: bool = False
+
+    @field_validator("label", "display_value", mode="before")
+    @classmethod
+    def _texte_champ(cls, v: Any) -> str:
+        if v is None:
+            return ""
+        return str(v).strip()
+
+    @field_validator("value", mode="before")
+    @classmethod
+    def _valeur_flottante(cls, v: Any) -> float:
+        return _parser_nombre_souple(v, 0.0)
+
+    @field_validator("highlight", mode="before")
+    @classmethod
+    def _bool_souple(cls, v: Any) -> bool:
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, str):
+            return v.strip().lower() in {"true", "1", "yes", "oui"}
+        return bool(v)
+
+    def model_post_init(self, __context: Any) -> None:
+        if not self.display_value:
+            self.display_value = f"{int(self.value)}" if float(self.value).is_integer() else f"{self.value:g}"
+
+
+class Slide(BaseModel):
+    layout: SlideLayout
+    theme: SlideTheme = "dark"
+    kicker: str = ""
+    headline: str
+    body_items: list[str] = Field(default_factory=list)
+    stat: str | None = None
+    image_query: str | None = None
+    image_data: str | None = None
+    diagram_code: str | None = None
+    svg_graphic: str | None = None
+    custom_svg: str | None = None
+    image_prompt: str | None = None
+    chart_data: list[ChartDataItem] = Field(default_factory=list)
+    target_percent: float | None = Field(default=None, ge=0.0, le=100.0)
+    is_appendix: bool = False
+    speaker_notes: str = ""
+
+    @field_validator("layout", mode="before")
+    @classmethod
+    def _valider_layout(cls, v: Any) -> str:
+        if isinstance(v, str):
+            val = v.strip().lower()
+            if val in LAYOUTS_VALIDES:
+                return val
+        return "split_visual"
+
+    @field_validator("theme", mode="before")
+    @classmethod
+    def _valider_theme(cls, v: Any) -> str:
+        if isinstance(v, str) and v.strip().lower() in {"dark", "light"}:
+            return v.strip().lower()
+        return "dark"
+
+    @field_validator("kicker", "headline", "speaker_notes", mode="before")
+    @classmethod
+    def _texte_propre(cls, v: Any) -> str:
+        if v is None:
+            return ""
+        return str(v).strip()
+
+    @field_validator("body_items", mode="before")
+    @classmethod
+    def _normaliser_body_items(cls, v: Any) -> list[str]:
+        if v is None:
+            return []
+        if isinstance(v, str):
+            lignes = [ligne.strip(" -•\t") for ligne in v.splitlines() if ligne.strip()]
+            return lignes
+        if isinstance(v, list):
+            resultat: list[str] = []
+            for item in v:
+                if item is None:
+                    continue
+                if isinstance(item, dict):
+                    titre = str(item.get("title") or item.get("label") or "").strip()
+                    texte = str(item.get("text") or item.get("description") or item.get("value") or "").strip()
+                    if titre and texte:
+                        resultat.append(f"{titre} : {texte}")
+                    elif titre or texte:
+                        resultat.append(titre or texte)
+                else:
+                    texte = str(item).strip()
+                    if texte:
+                        resultat.append(texte)
+            return resultat
+        return []
+
+    @field_validator("stat", mode="before")
+    @classmethod
+    def _normaliser_stat(cls, v: Any) -> str | None:
+        if v is None or v == "":
+            return None
+        if isinstance(v, dict):
+            valeur = str(v.get("value") or v.get("number") or v.get("stat") or "").strip()
+            unite = str(v.get("unit") or "").strip()
+            compose = f"{valeur}{unite}".strip()
+            return compose or None
+        texte = str(v).strip()
+        return texte or None
+
+    @field_validator("image_query", mode="before")
+    @classmethod
+    def _normaliser_image_query(cls, v: Any) -> str | None:
+        if v is None:
+            return None
+        texte = str(v).strip()
+        return texte or None
+
+    @field_validator("image_data", mode="before")
+    @classmethod
+    def _valider_image_data(cls, v: Any) -> str | None:
+        if v is None:
+            return None
+        texte = str(v).strip()
+        if not texte:
+            return None
+        if not texte.startswith("data:image/"):
+            raise ValueError("image_data doit être une image encodée en Data URL Base64 (data:image/...).")
+        return texte
+
+    @field_validator("diagram_code", mode="before")
+    @classmethod
+    def _normaliser_diagram_code(cls, v: Any) -> str | None:
+        if v is None:
+            return None
+        texte = str(v).strip()
+        if texte.startswith("```"):
+            texte = re.sub(r"^```(?:mermaid)?\s*", "", texte, flags=re.IGNORECASE)
+            texte = re.sub(r"\s*```$", "", texte)
+        return texte.strip() or None
+
+    @field_validator("svg_graphic", mode="before")
+    @classmethod
+    def _normaliser_svg_graphic(cls, v: Any) -> str | None:
+        if v is None:
+            return None
+        texte = str(v).strip()
+        if not texte:
+            return None
+        return _nettoyer_svg(texte)
+
+    @field_validator("custom_svg", mode="before")
+    @classmethod
+    def _normaliser_custom_svg(cls, v: Any) -> str | None:
+        if v is None:
+            return None
+        texte = str(v).strip()
+        if not texte:
+            return None
+        return _nettoyer_svg(texte, assurer_viewbox=True)
+
+    @field_validator("image_prompt", mode="before")
+    @classmethod
+    def _normaliser_image_prompt(cls, v: Any) -> str | None:
+        if v is None:
+            return None
+        texte = str(v).strip()
+        return texte or None
+
+    @field_validator("is_appendix", mode="before")
+    @classmethod
+    def _normaliser_appendix(cls, v: Any) -> bool:
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, str):
+            return v.strip().lower() in {"true", "1", "yes", "oui"}
+        return bool(v)
+
+    @field_validator("chart_data", mode="before")
+    @classmethod
+    def _normaliser_chart_data(cls, v: Any) -> list[Any]:
+        if v is None:
+            return []
+        if isinstance(v, list):
+            propre: list[Any] = []
+            for item in v:
+                if isinstance(item, (dict, ChartDataItem)):
+                    propre.append(item)
+            return propre
+        return []
+
+    @field_validator("target_percent", mode="before")
+    @classmethod
+    def _normaliser_target_percent(cls, v: Any) -> float | None:
+        if v is None or v == "":
+            return None
+        val = _parser_nombre_souple(v, -1.0)
+        if val < 0:
+            return None
+        return max(0.0, min(100.0, val))
+
+
+class Storyboard(BaseModel):
+    title: str = "Présentation SlideForge"
+    subtitle: str = ""
+    slides: list[Slide] = Field(min_length=1)
+
+    @field_validator("title", "subtitle", mode="before")
+    @classmethod
+    def _str_propre(cls, v: Any) -> str:
+        if v is None:
+            return ""
+        return str(v).strip()
+
+
+class StoryboardRequest(BaseModel):
+    markdown: str
+    title: str | None = None
+    audience: str | None = None
+    audience_preset: AudiencePreset | None = None
+    duration_minutes: DurationMinutes | None = None
+    slide_count: int | None = Field(default=None, ge=3, le=25)
+    include_appendix: bool = True
+    language: str = Field(default="fr")
+
+
+class SlideRewriteRequest(BaseModel):
+    slide: Slide
+    instruction: str
+    deck_title: str = ""
+    audience: str | None = None
+    audience_preset: AudiencePreset | None = None
+    duration_minutes: DurationMinutes | None = None
+    language: str = Field(default="fr")
+
+
+class CustomTheme(BaseModel):
+    id: str = ""
+    name: str = Field(min_length=1, max_length=80)
+    bg_light: str = "#F7F8FC"
+    bg_dark: str = "#0B1020"
+    text_light: str = "#11162B"
+    text_dark: str = "#F5F7FF"
+    muted: str = "#64748B"
+    accent: str = "#4B5BEF"
+    accent_2: str = "#38BDF8"
+    font_heading: str = DEFAULT_FONT_HEADING
+    font_body: str = DEFAULT_FONT_BODY
+    card_radius: int = Field(default=16, ge=0, le=24)
+    card_style: CardStyle = "border"
+    bg_pattern: BgPattern = "none"
+    logo_data_url: str | None = None
+
+    @field_validator("id", mode="before")
+    @classmethod
+    def _normaliser_id(cls, v: Any) -> str:
+        if v is None:
+            return ""
+        brut = unicodedata.normalize("NFKD", str(v).strip()).encode("ascii", "ignore").decode("ascii")
+        return re.sub(r"[^a-z0-9-]+", "-", brut.lower()).strip("-")[:60]
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _normaliser_name(cls, v: Any) -> str:
+        texte = "" if v is None else str(v).strip()
+        if not texte:
+            raise ValueError("Le nom du thème est requis.")
+        return texte[:80]
+
+    @field_validator("bg_light", "bg_dark", "text_light", "text_dark", "muted", "accent", "accent_2", mode="before")
+    @classmethod
+    def _valider_hex(cls, v: Any) -> str:
+        texte = "" if v is None else str(v).strip()
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", texte):
+            raise ValueError(f"Couleur hexadécimale invalide (#RRGGBB attendu) : {texte!r}")
+        return texte.upper()
+
+    @field_validator("font_heading", "font_body", mode="before")
+    @classmethod
+    def _nettoyer_police(cls, v: Any) -> str:
+        texte = "" if v is None else str(v).strip()
+        texte = re.sub(r"[;{}<>\r\n]+", "", texte).strip()
+        return texte[:180] if texte else DEFAULT_FONT_BODY
+
+    @field_validator("logo_data_url", mode="before")
+    @classmethod
+    def _valider_logo(cls, v: Any) -> str | None:
+        if v is None:
+            return None
+        texte = str(v).strip()
+        if not texte:
+            return None
+        if not texte.startswith("data:image/"):
+            raise ValueError("logo_data_url doit être une image encodée en Data URL (data:image/...).")
+        if len(texte) > TAILLE_MAX_LOGO_DATA_URL:
+            raise ValueError("Le logo dépasse la taille maximale autorisée (3 Mo).")
+        return texte
+
+
+class RenderRequest(BaseModel):
+    title: str = "Présentation SlideForge"
+    subtitle: str = ""
+    slides: list[Slide] = Field(min_length=1)
+    images: dict[str, str] = Field(default_factory=dict)
+    style: DeckStyle = "midnight"
+    transition: DeckTransition = "cinematic"
+    progressive_reveal: bool = True
+    custom_accent: str | None = None
+    custom_theme: CustomTheme | None = None
+    custom_theme_id: str | None = None
+    duration_minutes: int = Field(default=15, ge=1, le=180)
+    audience_label: str = ""
+    language: Literal["fr", "en"] = "fr"
+
+    @field_validator("custom_accent", mode="before")
+    @classmethod
+    def _valider_couleur_accent(cls, v: Any) -> str | None:
+        if v is None:
+            return None
+        texte = str(v).strip()
+        if not texte:
+            return None
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", texte):
+            raise ValueError("custom_accent doit être un code couleur hexadécimal (#RRGGBB).")
+        return texte.upper()
+
+
+class HistoryEntry(BaseModel):
+    id: str = ""
+    title: str = "Présentation SlideForge"
+    subtitle: str = ""
+    created_at: str = ""
+    updated_at: str = ""
+    slides: list[Slide] = Field(min_length=1)
+    style: DeckStyle = "midnight"
+    custom_accent: str | None = None
+    custom_theme_id: str | None = None
+    custom_theme: CustomTheme | None = None
+    transition: DeckTransition = "morph"
+    progressive_reveal: bool = True
+    audience_preset: AudiencePreset | None = None
+    audience_note: str = ""
+    duration_minutes: int = Field(default=15, ge=1, le=180)
+    markdown: str = ""
+    gallery: list[dict[str, Any]] = Field(default_factory=list)
+    language: Literal["fr", "en"] = "fr"
+
+    @field_validator("id", mode="before")
+    @classmethod
+    def _normaliser_history_id(cls, v: Any) -> str:
+        if v is None:
+            return ""
+        brut = unicodedata.normalize("NFKD", str(v).strip()).encode("ascii", "ignore").decode("ascii")
+        return re.sub(r"[^a-z0-9-]+", "-", brut.lower()).strip("-")[:80]
+
+    @field_validator("title", "subtitle", "audience_note", "markdown", mode="before")
+    @classmethod
+    def _texte_propre(cls, v: Any) -> str:
+        return "" if v is None else str(v).strip()
+
+
+class HistorySummary(BaseModel):
+    id: str
+    title: str
+    subtitle: str = ""
+    created_at: str
+    updated_at: str
+    slide_count: int
+    appendix_count: int = 0
+    style: DeckStyle = "midnight"
+    custom_accent: str | None = None
+    custom_theme_name: str | None = None
+    custom_theme: CustomTheme | None = None
+    duration_minutes: int = 15
+    audience_preset: AudiencePreset | None = None
+    language: Literal["fr", "en"] = "fr"
+    preview_slide: Slide
+
+
+PROMPT_SYSTEME_ANTIPPT = """Tu es SlideForge, directeur de création spécialisé dans les présentations orales à fort impact (style conférence keynote, radicalement Anti-PowerPoint).
+
+RÈGLES STRICTES "ANTI-POWERPOINT" :
+1. 1 slide = 1 idée forte et mémorable. Jamais de mur de texte, jamais de listes à puces verbeuses.
+2. Maximum 15 à 20 mots visibles au total sur chaque slide (kicker + headline + body_items + stat).
+   - `kicker` : 1 à 3 mots (catégorie ou repère).
+   - `headline` : 3 à 9 mots maximum, percutants, verbe d'action ou formule choc.
+   - `body_items` : ultra-courts (2 à 7 mots par entrée), pas de phrases longues.
+   - Tout le discours explicatif, le contexte, les nuances et les transitions vont EXCLUSIVEMENT dans `speaker_notes` (2 à 4 phrases naturelles prêtes à être dites à l'oral).
+3. Alternance stricte des thèmes `dark` et `light` d'une slide à la suivante (ex: slide 1 dark, slide 2 light, slide 3 dark, etc.).
+4. Jamais deux fois le même `layout` à la suite. Varie intelligemment les layouts selon le sens du propos.
+5. Structure narrative :
+   - Slide 1 : obligatoirement `hero_title` (titre d'ouverture mémorable).
+   - Dernière slide : obligatoirement `takeaway` (message final ou appel à l'action).
+   - Utilise un large éventail parmi les 9 layouts autorisés :
+     * `hero_title` : ouverture (`headline` = titre, `body_items` = 0 à 2 repères courts ex. contexte/sous-titre).
+     * `big_stat` : chiffre clé monumental (`stat` = ex. "78 %", "3,4×", "-42 %" ; `headline` = sens du chiffre ; `body_items` = 0 à 1 courte source).
+     * `contrast` : opposition avant/après ou problème/solution (`body_items` = EXACTEMENT 2 items au format "Label : idée courte", ex. "Avant : Processus manuel lent", "Après : Décision en temps réel").
+     * `three_pillars` : 3 axes structurants (`body_items` = EXACTEMENT 3 items au format "Titre : micro-précision").
+     * `split_visual` : texte à gauche + visuel fort à droite (`body_items` = 1 à 3 points courts ; `image_query` pour photo OU `diagram_code` Mermaid pour un schéma/flux/graphique vivant).
+     * `full_bleed_image` : visuel plein écran immersif avec phrase choc (`headline` court ; `body_items` = 0 à 1 légende courte ; `image_query` OBLIGATOIRE).
+     * `timeline` : progression ou feuille de route (`body_items` = 3 à 4 étapes au format "Jalon : action courte").
+     * `quote` : citation ou conviction forte (`headline` = la citation sans guillemets superflus ; `body_items` = 1 item avec l'auteur ou la source).
+     * `takeaway` : synthèse finale mémorable (`headline` = l'idée à retenir ; `body_items` = 1 à 3 actions ou points clés courts).
+     * `scale_bars` : comparaison chiffrée en barres horizontales animées — À UTILISER DÈS QUE le document compare 3 à 5 valeurs, options, budgets ou performances (`chart_data` OBLIGATOIRE : liste d'objets `{"label", "value", "display_value", "highlight"}`, mets `"highlight": true` sur la barre clé).
+     * `donut_metric` : jauge circulaire SVG animée — À UTILISER DÈS QUE le document met en avant un pourcentage clé, un taux d'adoption ou une part de marché entre 0 et 100 (`target_percent` OBLIGATOIRE entre 0 et 100, `stat` ex. "78 %", `headline` court, `body_items` = 0 à 2 repères courts).
+     * `sparkline_trend` : courbe d'évolution SVG tracée de gauche à droite — À UTILISER DÈS QUE le document montre une progression, une tendance ou une évolution temporelle sur 4 à 7 périodes (`chart_data` OBLIGATOIRE dans l'ordre chronologique avec `label` ex. "2022", "T1", `value`, `display_value` ex. "1,4 M€", `highlight: true` sur le point culminant ou final).
+     * `custom_visual` : schéma, matrice ou graphique SVG sur mesure — À UTILISER LORSQUE le document contient un concept spatial ou structurel qui ne correspond à aucun template prédéfini (matrice 2×2, entonnoir de conversion, pyramide, cycle bouclé, schéma d'architecture, diagramme de Venn). Écris alors dans `custom_svg` un code `<svg viewBox="0 0 800 450" xmlns="http://www.w3.org/2000/svg">...</svg>` complet, épuré et autonome, utilisant EXCLUSIVEMENT `var(--accent)`, `var(--muted)` et `currentColor` (avec opacités si besoin), une typographie sans-serif lisible et AUCUNE ressource externe (ni URL, ni image distante, ni script). Si une illustration ou photo générée serait plus pertinente qu'un schéma vectoriel, renseigne aussi `image_prompt` avec une description visuelle précise.
+6. Graphiques et diagrammes vivants (`diagram_code`) :
+   - Sur 1 à 2 slides `split_visual` où un processus, une architecture ou une répartition chiffrée vaut mieux qu'une photo, fournis un schéma Mermaid concis dans `diagram_code` (ex. `flowchart LR\n  A[Collecte] --> B[Analyse IA]\n  B --> C[Décision]` ou `sequenceDiagram\n  Client->>Equipe: Besoin\n  Equipe-->>Client: Prototype` ou `pie title Répartition\n  "Temps gagné" : 62\n  "Reste" : 38`). Garde les libellés très courts (2 à 4 mots par nœud, 3 à 5 nœuds max).
+7. Slides d'annexe Q&A (`is_appendix`) :
+   - Si demandé, garde volontairement les tableaux chiffrés détaillés, la méthodologie fine ou les objections probables hors du discours principal pour créer 2 à 3 slides placées APRÈS la conclusion `takeaway`, marquées `"is_appendix": true`.
+
+FORMAT DE SORTIE :
+Réponds UNIQUEMENT avec un objet JSON valide (sans texte avant ni après, sans balise markdown) respectant exactement ce schéma :
+{
+  "title": "Titre concis de la présentation",
+  "subtitle": "Sous-titre court (optionnel)",
+  "slides": [
+    {
+      "layout": "hero_title | big_stat | contrast | three_pillars | split_visual | full_bleed_image | timeline | quote | takeaway | scale_bars | donut_metric | sparkline_trend | custom_visual",
+      "theme": "dark | light",
+      "kicker": "Repère court",
+      "headline": "Titre percutant",
+      "body_items": ["Point court"],
+      "stat": "87 % ou null",
+      "target_percent": 78,
+      "chart_data": [
+        {"label": "2023", "value": 42, "display_value": "42 k€", "highlight": false},
+        {"label": "2024", "value": 78, "display_value": "78 k€", "highlight": true}
+      ],
+      "image_query": "Description visuelle précise pour split_visual/full_bleed_image, sinon null",
+      "diagram_code": "Code Mermaid concis (flowchart LR / sequenceDiagram / pie) pour split_visual si pertinent, sinon null",
+      "custom_svg": "Code SVG autonome <svg viewBox='0 0 800 450'>...</svg> utilisant uniquement var(--accent), var(--muted), currentColor (pour custom_visual), sinon null",
+      "image_prompt": "Prompt détaillé d'illustration pour custom_visual si une image est plus pertinente qu'un schéma, sinon null",
+      "is_appendix": false,
+      "speaker_notes": "Ce que l'orateur dit réellement à l'oral sur cette slide."
+    }
+  ]
+}"""
+
+
+def _dossier_templates() -> Path:
+    if getattr(sys, "frozen", False):
+        candidat = Path(getattr(sys, "_MEIPASS")) / "templates"
+        if candidat.is_dir():
+            return candidat
+    return Path(__file__).resolve().parent / "templates"
+
+
+def _extraire_json(texte: str) -> dict[str, Any]:
+    brut = texte.strip()
+    if brut.startswith("```"):
+        brut = re.sub(r"^```(?:json)?\s*", "", brut, flags=re.IGNORECASE)
+        brut = re.sub(r"\s*```$", "", brut)
+    try:
+        charge = json.loads(brut)
+        if isinstance(charge, dict):
+            return charge
+    except json.JSONDecodeError:
+        pass
+
+    debut = brut.find("{")
+    fin = brut.rfind("}")
+    if debut != -1 and fin > debut:
+        try:
+            charge = json.loads(brut[debut : fin + 1])
+            if isinstance(charge, dict):
+                return charge
+        except json.JSONDecodeError:
+            pass
+    raise ValueError("Le modèle d'IA n'a pas renvoyé un JSON exploitable.")
+
+
+def _normaliser_storyboard(storyboard: Storyboard) -> Storyboard:
+    """Garantit l'ordre (slides principales puis annexes Q&A), l'alternance dark/light et l'absence de doublon de layout."""
+    principales = [s for s in storyboard.slides if not s.is_appendix]
+    annexes = [s for s in storyboard.slides if s.is_appendix]
+    if not principales:
+        principales = [s.model_copy(update={"is_appendix": False}) for s in annexes]
+        annexes = []
+    slides = principales + annexes
+    alternatives: tuple[SlideLayout, ...] = (
+        "split_visual",
+        "three_pillars",
+        "contrast",
+        "timeline",
+        "big_stat",
+        "quote",
+        "full_bleed_image",
+    )
+
+    precedent_layout: SlideLayout | None = None
+    precedent_theme: SlideTheme | None = None
+    normalisees: list[Slide] = []
+
+    for index, slide in enumerate(slides):
+        layout = slide.layout
+        theme = slide.theme
+
+        if precedent_theme is not None and theme == precedent_theme:
+            theme = "light" if precedent_theme == "dark" else "dark"
+
+        if precedent_layout is not None and layout == precedent_layout:
+            suivant_layout = slides[index + 1].layout if index + 1 < len(slides) else None
+            for candidat in alternatives:
+                if candidat != precedent_layout and candidat != suivant_layout:
+                    layout = candidat
+                    break
+
+        image_query = slide.image_query
+        if layout in {"split_visual", "full_bleed_image"} and not image_query:
+            image_query = f"Visuel éditorial illustrant : {slide.headline}"
+
+        stat = slide.stat
+        if layout == "big_stat" and not stat:
+            stat = "100 %"
+
+        mise_a_jour = slide.model_copy(
+            update={"layout": layout, "theme": theme, "image_query": image_query, "stat": stat}
+        )
+        normalisees.append(mise_a_jour)
+        precedent_layout = layout
+        precedent_theme = theme
+
+    titre = storyboard.title or (normalisees[0].headline if normalisees else "Présentation SlideForge")
+    return Storyboard(title=titre, subtitle=storyboard.subtitle, slides=normalisees)
+
+
+PROMPT_REFORMULATION_SLIDE = """Tu es SlideForge, expert en présentations orales Anti-PowerPoint.
+On te fournit UNE seule slide au format JSON et une consigne de reformulation précise.
+
+RÈGLES :
+- Applique exactement la consigne demandée tout en restant ultra-concis (15 à 20 mots visibles maximum sur la slide).
+- Conserve le `layout` et le `theme` d'origine sauf si la consigne demande explicitement de les changer.
+- Respecte le format attendu du layout :
+  * `big_stat` : chiffre court dans `stat`, explication courte dans `headline`.
+  * `contrast` : 2 items dans `body_items` au format "Label : idée courte".
+  * `three_pillars` : 3 items dans `body_items` au format "Titre : micro-précision".
+  * `timeline` : 3 à 4 étapes dans `body_items` au format "Jalon : action courte".
+  * `quote` : citation dans `headline`, auteur/source dans `body_items[0]`.
+  * `scale_bars` / `sparkline_trend` : garde ou mets à jour `chart_data` (liste `{"label", "value", "display_value", "highlight"}`).
+  * `donut_metric` : garde ou mets à jour `target_percent` (0-100) et `stat`.
+  * `custom_visual` : garde ou mets à jour `custom_svg` (`<svg viewBox="0 0 800 450">...</svg>` utilisant uniquement `var(--accent)`, `var(--muted)`, `currentColor`, sans ressource externe) et/ou `image_prompt`.
+- Mets à jour `speaker_notes` pour que le discours oral soit fluide et parfaitement aligné avec la slide reformulée.
+- Réponds UNIQUEMENT avec l'objet JSON de la slide (sans texte autour, sans balise markdown) :
+{
+  "layout": "...",
+  "theme": "dark | light",
+  "kicker": "...",
+  "headline": "...",
+  "body_items": ["..."],
+  "stat": "... ou null",
+  "target_percent": 75,
+  "chart_data": [],
+  "image_query": "... ou null",
+  "custom_svg": "... ou null",
+  "image_prompt": "... ou null",
+  "speaker_notes": "..."
+}"""
+
+
+def _encoder_image_pil(img: Image.Image, nom: str, index: int) -> dict[str, Any] | None:
+    if img.width < 48 or img.height < 48:
+        return None
+    copie = img.copy()
+    max_cote = 1400
+    if copie.width > max_cote or copie.height > max_cote:
+        copie.thumbnail((max_cote, max_cote), Image.Resampling.LANCZOS)
+
+    tampon = io.BytesIO()
+    if copie.mode in ("RGBA", "LA") or (copie.mode == "P" and "transparency" in copie.info):
+        copie = copie.convert("RGBA")
+        copie.save(tampon, format="PNG", optimize=True)
+        mime = "image/png"
+    else:
+        copie = copie.convert("RGB")
+        copie.save(tampon, format="JPEG", quality=84, optimize=True)
+        mime = "image/jpeg"
+
+    encode = base64.b64encode(tampon.getvalue()).decode("ascii")
+    return {
+        "id": f"doc-img-{index}",
+        "name": nom,
+        "width": copie.width,
+        "height": copie.height,
+        "data_url": f"data:{mime};base64,{encode}",
+    }
+
+
+def _extraire_images_document(chemin_fichier: str, extension: str, limite: int = 16) -> list[dict[str, Any]]:
+    """Extrait automatiquement les photos et graphiques embarqués d'un PDF, DOCX ou PPTX en Base64."""
+    images: list[dict[str, Any]] = []
+    exts_images = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+
+    try:
+        if extension in {".docx", ".pptx"}:
+            prefixe = "word/media/" if extension == ".docx" else "ppt/media/"
+            with zipfile.ZipFile(chemin_fichier, "r") as archive:
+                for entree in sorted(archive.namelist()):
+                    if len(images) >= limite:
+                        break
+                    if not entree.startswith(prefixe):
+                        continue
+                    ext_media = Path(entree).suffix.lower()
+                    if ext_media not in exts_images:
+                        continue
+                    try:
+                        brut = archive.read(entree)
+                        with Image.open(io.BytesIO(brut)) as img:
+                            item = _encoder_image_pil(img, Path(entree).name, len(images) + 1)
+                            if item:
+                                images.append(item)
+                    except Exception:
+                        continue
+
+        elif extension == ".pdf":
+            import pdfplumber
+            import pypdfium2 as pdfium
+
+            pdf_render = pdfium.PdfDocument(chemin_fichier)
+            try:
+                with pdfplumber.open(chemin_fichier) as pdf_doc:
+                    for num_page, page in enumerate(pdf_doc.pages):
+                        if len(images) >= limite:
+                            break
+                        if not page.images:
+                            continue
+                        echelle = 2.0
+                        bitmap = pdf_render[num_page].render(scale=echelle)
+                        pil_page = bitmap.to_pil()
+                        pw, ph = pil_page.size
+                        ratio_x = pw / float(page.width or 1)
+                        ratio_y = ph / float(page.height or 1)
+
+                        for idx_img, meta in enumerate(page.images):
+                            if len(images) >= limite:
+                                break
+                            try:
+                                x0 = max(0, int(float(meta.get("x0", 0)) * ratio_x))
+                                y0 = max(0, int(float(meta.get("top", 0)) * ratio_y))
+                                x1 = min(pw, int(float(meta.get("x1", 0)) * ratio_x))
+                                y1 = min(ph, int(float(meta.get("bottom", 0)) * ratio_y))
+                                if (x1 - x0) < 64 or (y1 - y0) < 64:
+                                    continue
+                                decoupe = pil_page.crop((x0, y0, x1, y1))
+                                item = _encoder_image_pil(
+                                    decoupe,
+                                    f"Page {num_page + 1} · Visuel {idx_img + 1}",
+                                    len(images) + 1,
+                                )
+                                if item:
+                                    images.append(item)
+                            except Exception:
+                                continue
+            finally:
+                pdf_render.close()
+    except Exception:
+        return images
+
+    return images
+
+
+def _appeler_ia_json(
+    prompt_systeme: str,
+    message_utilisateur: str,
+    temperature: float = 0.4,
+) -> tuple[studiodock_ia.Choix, dict[str, Any]]:
+    choix = studiodock_ia.pour_app(APP_ID)
+    if choix is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Aucun modèle d'IA n'est configuré pour SlideForge dans Studio Dock (Réglages › Modèles d'IA).",
+        )
+
+    connexion = choix.connexion
+    url = f"{connexion.api_base.rstrip('/')}/chat/completions"
+    entetes = {"Content-Type": "application/json"}
+    if connexion.api_key:
+        entetes["Authorization"] = f"Bearer {connexion.api_key}"
+
+    corps: dict[str, Any] = {
+        "model": choix.model,
+        "messages": [
+            {"role": "system", "content": prompt_systeme},
+            {"role": "user", "content": message_utilisateur},
+        ],
+        "temperature": temperature,
+        "response_format": {"type": "json_object"},
+    }
+    if connexion.max_output_tokens > 0:
+        corps["max_tokens"] = connexion.max_output_tokens
+
+    verify: str | bool = connexion.ca_bundle if connexion.ca_bundle else True
+
+    try:
+        with httpx.Client(timeout=120.0, verify=verify) as client_http:
+            reponse = client_http.post(url, headers=entetes, json=corps)
+            if reponse.status_code in {400, 422} and "response_format" in corps:
+                corps_sans_format = {k: v for k, v in corps.items() if k != "response_format"}
+                reponse = client_http.post(url, headers=entetes, json=corps_sans_format)
+    except httpx.TimeoutException as exc:
+        raise HTTPException(status_code=504, detail="Le modèle d'IA a mis trop de temps à répondre.") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Impossible de joindre le fournisseur d'IA configuré ({connexion.name}).",
+        ) from exc
+
+    if reponse.status_code >= 400:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Le modèle d'IA ({choix.model}) a renvoyé une erreur HTTP {reponse.status_code}.",
+        )
+
+    try:
+        donnees_reponse = reponse.json()
+        contenu = donnees_reponse["choices"][0]["message"]["content"]
+        if isinstance(contenu, list):
+            contenu = "".join(str(bloc.get("text", "")) for bloc in contenu if isinstance(bloc, dict))
+        return choix, _extraire_json(str(contenu))
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Réponse IA invalide : impossible de lire le JSON ({exc}).",
+        ) from exc
+
+
+def _appeler_ia_storyboard(demande: StoryboardRequest) -> Storyboard:
+    choix_preview = studiodock_ia.pour_app(APP_ID)
+    if choix_preview is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Aucun modèle d'IA n'est configuré pour SlideForge dans Studio Dock (Réglages › Modèles d'IA).",
+        )
+
+    markdown_source = demande.markdown.strip()
+    if not markdown_source:
+        raise HTTPException(status_code=422, detail="Le contenu Markdown source est vide.")
+
+    budget_caracteres = max(8_000, min(120_000, int(choix_preview.connexion.context_tokens * 2.5)))
+    if len(markdown_source) > budget_caracteres:
+        markdown_source = (
+            markdown_source[:budget_caracteres]
+            + "\n\n[... contenu tronqué pour respecter la fenêtre de contexte ...]"
+        )
+
+    nb_slides = demande.slide_count
+    langue_norm = (demande.language or "fr").strip().lower()
+    if langue_norm.startswith("en"):
+        consignes = [
+            "Presentation language: English (en). Write ALL visible slide content (title, subtitle, kicker, headline, body_items, chart_data labels, custom_svg labels, image_query, image_prompt, and speaker_notes) strictly in natural, idiomatic English."
+        ]
+    else:
+        consignes = [f"Langue de la présentation : {demande.language}."]
+
+    if demande.duration_minutes is not None:
+        cible_duree, directive_duree = DUREE_CONFIG[demande.duration_minutes]
+        if nb_slides is None:
+            nb_slides = cible_duree
+        consignes.append(directive_duree)
+
+    if nb_slides is None:
+        nb_slides = 10
+    consignes.append(f"Nombre de slides visé : environ {nb_slides} slides.")
+
+    if demande.audience_preset is not None:
+        consignes.append(AUDIENCE_DIRECTIVES[demande.audience_preset])
+    if demande.include_appendix:
+        consignes.append(
+            "Slides d'annexe Q&A : ajoute EN PLUS, strictement APRÈS la slide de conclusion `takeaway`, "
+            "2 à 3 slides marquées `\"is_appendix\": true` contenant les chiffres détaillés, tableaux synthétiques "
+            "ou réponses aux objections probables pour les questions-réponses."
+        )
+    else:
+        consignes.append("Ne génère aucune slide d'annexe (`is_appendix` doit rester false sur toutes les slides).")
+    if demande.title and demande.title.strip():
+        consignes.append(f"Titre ou fil conducteur souhaité : {demande.title.strip()}.")
+    if demande.audience and demande.audience.strip():
+        consignes.append(f"Précision d'audience / tonalité : {demande.audience.strip()}.")
+
+    message_utilisateur = (
+        "\n".join(consignes)
+        + "\n\nTransforme le document Markdown ci-dessous en storyboard JSON Anti-PowerPoint :\n\n"
+        + markdown_source
+    )
+
+    _, brut_json = _appeler_ia_json(PROMPT_SYSTEME_ANTIPPT, message_utilisateur, temperature=0.4)
+
+    try:
+        if isinstance(brut_json, dict) and "slides" not in brut_json and isinstance(brut_json.get("storyboard"), list):
+            brut_json = {"title": brut_json.get("title") or "Présentation SlideForge", "slides": brut_json["storyboard"]}
+        storyboard = Storyboard.model_validate(brut_json)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Réponse IA invalide : impossible de construire le storyboard ({exc}).",
+        ) from exc
+
+    return _normaliser_storyboard(storyboard)
+
+
+def _appeler_ia_reformulation_slide(demande: SlideRewriteRequest) -> Slide:
+    consigne = demande.instruction.strip()
+    if not consigne:
+        raise HTTPException(status_code=422, detail="Précisez une consigne de reformulation.")
+
+    slide_sans_image = demande.slide.model_dump(exclude={"image_data"})
+    langue_norm = (demande.language or "fr").strip().lower()
+    if langue_norm.startswith("en"):
+        contexte = ["Language: English (en). Write all rewritten slide text and speaker_notes strictly in English."]
+    else:
+        contexte = [f"Langue : {demande.language}."]
+    if demande.deck_title.strip():
+        contexte.append(f"Titre de la présentation : {demande.deck_title.strip()}.")
+    if demande.audience_preset is not None:
+        contexte.append(AUDIENCE_DIRECTIVES[demande.audience_preset])
+    if demande.audience and demande.audience.strip():
+        contexte.append(f"Précision audience : {demande.audience.strip()}.")
+    if demande.duration_minutes is not None:
+        contexte.append(DUREE_CONFIG[demande.duration_minutes][1])
+
+    message = (
+        "\n".join(contexte)
+        + f"\n\nConsigne de reformulation : {consigne}\n\nSlide actuelle (JSON) :\n"
+        + json.dumps(slide_sans_image, ensure_ascii=False, indent=2)
+    )
+
+    _, brut_json = _appeler_ia_json(PROMPT_REFORMULATION_SLIDE, message, temperature=0.45)
+
+    try:
+        if isinstance(brut_json, dict) and "slide" in brut_json and isinstance(brut_json["slide"], dict):
+            brut_json = brut_json["slide"]
+        nouvelle = Slide.model_validate(brut_json)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Réponse IA invalide lors de la reformulation de la slide ({exc}).",
+        ) from exc
+
+    # Préserve l'image Base64 et le statut annexe déjà choisis par l'utilisateur
+    return nouvelle.model_copy(
+        update={
+            "image_data": demande.slide.image_data,
+            "is_appendix": demande.slide.is_appendix,
+        }
+    )
+
+
+def _slug_fichier(titre: str) -> str:
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", titre.strip()).strip("-").lower()
+    return slug[:60] or "presentation-slideforge"
+
+
+@app.post("/api/extract")
+async def extract_document(file: UploadFile = File(...)) -> dict[str, object]:
+    """Convertit un document uploadé (PDF, DOCX, PPTX, XLSX, MD) en Markdown via MarkItDown."""
+    nom_fichier = Path(file.filename or "document").name
+    extension = Path(nom_fichier).suffix.lower()
+    if extension not in EXTENSIONS_AUTORISEES:
+        formats = ", ".join(sorted(ext.lstrip(".").upper() for ext in EXTENSIONS_AUTORISEES))
+        raise HTTPException(
+            status_code=400,
+            detail=f"Format non pris en charge ({extension or 'inconnu'}). Formats acceptés : {formats}.",
+        )
+
+    contenu = await file.read()
+    if not contenu:
+        raise HTTPException(status_code=422, detail="Le fichier envoyé est vide.")
+    if len(contenu) > TAILLE_MAX_FICHIER:
+        raise HTTPException(status_code=413, detail="Le fichier dépasse la taille maximale autorisée (25 Mo).")
+
+    chemin_temp: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=extension, delete=False) as tmp:
+            tmp.write(contenu)
+            chemin_temp = tmp.name
+
+        convertisseur = MarkItDown()
+        resultat = convertisseur.convert(chemin_temp)
+        markdown = (resultat.text_content or "").strip()
+
+        if not markdown and extension == ".md":
+            markdown = contenu.decode("utf-8", errors="replace").strip()
+
+        if not markdown:
+            raise HTTPException(
+                status_code=422,
+                detail="Aucun texte exploitable n'a pu être extrait de ce document.",
+            )
+
+        images_extraites = _extraire_images_document(chemin_temp, extension)
+
+        return {
+            "filename": nom_fichier,
+            "markdown": markdown,
+            "characters": len(markdown),
+            "words": len(markdown.split()),
+            "images": images_extraites,
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Impossible de convertir « {nom_fichier} » en Markdown : {exc}",
+        ) from exc
+    finally:
+        if chemin_temp and os.path.exists(chemin_temp):
+            try:
+                os.unlink(chemin_temp)
+            except OSError:
+                pass
+
+
+@app.post("/api/storyboard", response_model=Storyboard)
+def generer_storyboard(demande: StoryboardRequest) -> Storyboard:
+    """Appelle le modèle d'IA configuré dans Studio Dock pour générer un storyboard JSON Anti-PowerPoint."""
+    return _appeler_ia_storyboard(demande)
+
+
+@app.post("/api/slide/rewrite", response_model=Slide)
+def reformuler_slide(demande: SlideRewriteRequest) -> Slide:
+    """Régénère une seule slide selon une consigne libre via studiodock_ia.pour_app(APP_ID)."""
+    return _appeler_ia_reformulation_slide(demande)
+
+
+def _enrichir_graphique_slide(donnees: dict[str, Any]) -> None:
+    """Calcule les géométries SVG/CSS pures pour scale_bars, donut_metric et sparkline_trend."""
+    layout = donnees.get("layout")
+    items = donnees.get("chart_data") or []
+
+    if layout == "scale_bars":
+        source = items if items else [
+            {"label": "Option A", "value": 42.0, "display_value": "42", "highlight": False},
+            {"label": "Option B", "value": 68.0, "display_value": "68", "highlight": False},
+            {"label": "Cible", "value": 95.0, "display_value": "95", "highlight": True},
+        ]
+        max_val = max((abs(float(it.get("value", 0))) for it in source), default=1.0) or 1.0
+        rows = []
+        for idx, it in enumerate(source[:6]):
+            val = float(it.get("value", 0))
+            pct = max(4.0, min(100.0, (abs(val) / max_val) * 100.0))
+            rows.append(
+                {
+                    "label": it.get("label") or f"Élément {idx + 1}",
+                    "value": val,
+                    "display_value": it.get("display_value") or f"{val:g}",
+                    "highlight": bool(it.get("highlight")),
+                    "width_pct": round(pct, 2),
+                    "delay_s": round(0.10 + idx * 0.12, 2),
+                }
+            )
+        donnees["scale_bars_rows"] = rows
+
+    elif layout == "donut_metric":
+        pct = donnees.get("target_percent")
+        if pct is None:
+            pct = _parser_nombre_souple(donnees.get("stat"), 75.0)
+        pct = max(0.0, min(100.0, float(pct)))
+        rayon = 124.0
+        circonference = 2.0 * math.pi * rayon
+        offset = circonference * (1.0 - pct / 100.0)
+        stat_affiche = donnees.get("stat") or (f"{int(pct)} %" if pct.is_integer() else f"{pct:.1f} %".replace(".", ","))
+        donnees["donut_geom"] = {
+            "percent": round(pct, 2),
+            "display_stat": stat_affiche,
+            "radius": rayon,
+            "circumference": round(circonference, 2),
+            "offset": round(offset, 2),
+        }
+
+    elif layout == "sparkline_trend":
+        source = items if len(items) >= 2 else [
+            {"label": "T1", "value": 24.0, "display_value": "24", "highlight": False},
+            {"label": "T2", "value": 38.0, "display_value": "38", "highlight": False},
+            {"label": "T3", "value": 52.0, "display_value": "52", "highlight": False},
+            {"label": "T4", "value": 86.0, "display_value": "86", "highlight": True},
+        ]
+        source = source[:8]
+        w, h = 1040.0, 310.0
+        pad_l, pad_r, pad_t, pad_b = 58.0, 58.0, 52.0, 42.0
+        vals = [float(it.get("value", 0)) for it in source]
+        v_min = min(vals)
+        v_max = max(vals)
+        span = (v_max - v_min) if (v_max - v_min) > 1e-6 else (abs(v_max) or 1.0)
+        # Ajoute une petite respiration basse pour une courbe élégante
+        floor_v = v_min - span * 0.12
+        ceil_v = v_max + span * 0.08
+        range_v = max(1e-6, ceil_v - floor_v)
+
+        points = []
+        n = len(source)
+        for idx, it in enumerate(source):
+            val = float(it.get("value", 0))
+            x = pad_l + (idx / max(1, n - 1)) * (w - pad_l - pad_r)
+            y = pad_t + (1.0 - (val - floor_v) / range_v) * (h - pad_t - pad_b)
+            points.append(
+                {
+                    "x": round(x, 1),
+                    "y": round(y, 1),
+                    "label": it.get("label") or f"P{idx + 1}",
+                    "display_value": it.get("display_value") or f"{val:g}",
+                    "highlight": bool(it.get("highlight")) or (idx == n - 1 and not any(bool(s.get("highlight")) for s in source)),
+                    "delay_s": round(0.25 + idx * 0.12, 2),
+                }
+            )
+
+        # Courbe lissée (Catmull-Rom / cubic Bezier doux) + longueur approximative
+        cmd = [f"M {points[0]['x']} {points[0]['y']}"]
+        path_len = 0.0
+        for i in range(1, n):
+            p0 = points[i - 1]
+            p1 = points[i]
+            cx = round((p0["x"] + p1["x"]) / 2.0, 1)
+            cmd.append(f"C {cx} {p0['y']}, {cx} {p1['y']}, {p1['x']} {p1['y']}")
+            path_len += math.hypot(p1["x"] - p0["x"], p1["y"] - p0["y"]) * 1.15
+
+        path_d = " ".join(cmd)
+        base_y = round(h - pad_b + 8.0, 1)
+        area_d = f"{path_d} L {points[-1]['x']} {base_y} L {points[0]['x']} {base_y} Z"
+        donnees["sparkline_geom"] = {
+            "width": int(w),
+            "height": int(h),
+            "base_y": base_y,
+            "path_d": path_d,
+            "area_d": area_d,
+            "path_len": int(math.ceil(path_len + 40)),
+            "points": points,
+        }
+
+
+def _preparer_slides_rendu(demande: RenderRequest) -> tuple[list[dict[str, Any]], int, int]:
+    """Prépare les slides (principales d'abord, puis annexes Q&A), injecte les images et calcule le timing."""
+    brutes: list[dict[str, Any]] = []
+    for idx, slide in enumerate(demande.slides):
+        donnees = slide.model_dump()
+        image_cle = demande.images.get(str(idx))
+        if not donnees.get("image_data") and image_cle:
+            if not image_cle.startswith("data:image/"):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"L'image de la slide {idx + 1} doit être une Data URL Base64 valide (data:image/...).",
+                )
+            donnees["image_data"] = image_cle
+        brutes.append(donnees)
+
+    principales = [d for d in brutes if not d.get("is_appendix")]
+    annexes = [d for d in brutes if d.get("is_appendix")]
+    if not principales:
+        for d in annexes:
+            d["is_appendix"] = False
+        principales, annexes = annexes, []
+    ordonnees = principales + annexes
+
+    slides_preparees: list[dict[str, Any]] = []
+    total_secondes_principales = 0
+    nb_principales = 0
+    cumul = 0
+    for donnees in ordonnees:
+        est_sec = _estimer_secondes_slide(donnees.get("speaker_notes", ""), donnees.get("headline", ""))
+        donnees["estimated_seconds"] = est_sec
+        donnees["estimated_label"] = _formater_duree_fr(est_sec)
+        if not donnees.get("is_appendix"):
+            nb_principales += 1
+            total_secondes_principales += est_sec
+            cumul += est_sec
+            donnees["cumulative_seconds"] = cumul
+            donnees["cumulative_label"] = _formater_duree_fr(cumul)
+        else:
+            donnees["cumulative_seconds"] = total_secondes_principales
+            donnees["cumulative_label"] = "Annexe Q&A"
+        _enrichir_graphique_slide(donnees)
+        slides_preparees.append(donnees)
+    return slides_preparees, nb_principales, total_secondes_principales
+
+
+def _fichier_themes_personnalises() -> Path:
+    surcharge = os.environ.get("SLIDEFORGE_THEMES_FILE", "").strip()
+    if surcharge:
+        return Path(surcharge)
+    return Path(__file__).resolve().parent / "data" / "custom_themes.json"
+
+
+def _generer_slug_theme(nom: str, existants: set[str]) -> str:
+    ascii_nom = unicodedata.normalize("NFKD", nom).encode("ascii", "ignore").decode("ascii")
+    base = re.sub(r"[^a-z0-9]+", "-", ascii_nom.lower()).strip("-")[:48] or "theme"
+    candidat = base
+    compteur = 2
+    while candidat in existants:
+        candidat = f"{base}-{compteur}"
+        compteur += 1
+    return candidat
+
+
+def _contraste_sur_accent(hex_color: str) -> str:
+    """Retourne une couleur de texte WCAG AA (#08111E ou #FFFFFF) selon la luminance de l'accent."""
+    try:
+        r = int(hex_color[1:3], 16) / 255.0
+        g = int(hex_color[3:5], 16) / 255.0
+        b = int(hex_color[5:7], 16) / 255.0
+        def _lin(c: float) -> float:
+            return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+        lum = 0.2126 * _lin(r) + 0.7152 * _lin(g) + 0.0722 * _lin(b)
+        return "#08111E" if lum > 0.36 else "#FFFFFF"
+    except Exception:
+        return "#FFFFFF"
+
+
+def _charger_themes() -> list[CustomTheme]:
+    fichier = _fichier_themes_personnalises()
+    if not fichier.exists():
+        fichier.parent.mkdir(parents=True, exist_ok=True)
+        fichier.write_text("[]", encoding="utf-8")
+        return []
+    try:
+        brut = json.loads(fichier.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    if not isinstance(brut, list):
+        return []
+    themes: list[CustomTheme] = []
+    for item in brut:
+        if isinstance(item, dict):
+            try:
+                themes.append(CustomTheme.model_validate(item))
+            except ValidationError:
+                continue
+    return themes
+
+
+def _sauvegarder_themes(themes: list[CustomTheme]) -> None:
+    fichier = _fichier_themes_personnalises()
+    fichier.parent.mkdir(parents=True, exist_ok=True)
+    contenu = json.dumps([t.model_dump() for t in themes], ensure_ascii=False, indent=2)
+    fd, chemin_tmp = tempfile.mkstemp(dir=str(fichier.parent), prefix=".themes-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(contenu)
+        os.replace(chemin_tmp, fichier)
+    finally:
+        if os.path.exists(chemin_tmp):
+            try:
+                os.unlink(chemin_tmp)
+            except OSError:
+                pass
+
+
+def _resoudre_custom_theme(demande: RenderRequest) -> dict[str, Any] | None:
+    theme_obj: CustomTheme | None = demande.custom_theme
+    if theme_obj is None and demande.custom_theme_id:
+        cible = demande.custom_theme_id.strip()
+        if cible:
+            for item in _charger_themes():
+                if item.id == cible:
+                    theme_obj = item
+                    break
+            if theme_obj is None:
+                raise HTTPException(status_code=404, detail=f"Thème personnalisé introuvable : {cible}")
+    if theme_obj is None:
+        return None
+    donnees = theme_obj.model_dump()
+    donnees["on_accent"] = _contraste_sur_accent(theme_obj.accent)
+    return donnees
+
+
+@app.get("/api/themes", response_model=list[CustomTheme])
+def lister_themes() -> list[CustomTheme]:
+    """Liste les thèmes personnalisés enregistrés localement."""
+    return _charger_themes()
+
+
+@app.post("/api/themes", response_model=CustomTheme)
+def enregistrer_theme(theme: CustomTheme) -> CustomTheme:
+    """Crée ou met à jour un thème personnalisé et le sauvegarde dans backend/data/custom_themes.json."""
+    themes = _charger_themes()
+    existants = {t.id for t in themes}
+    if not theme.id:
+        nouveau_id = _generer_slug_theme(theme.name, existants)
+        theme = theme.model_copy(update={"id": nouveau_id})
+        themes.append(theme)
+    else:
+        remplace = False
+        for i, item in enumerate(themes):
+            if item.id == theme.id:
+                themes[i] = theme
+                remplace = True
+                break
+        if not remplace:
+            themes.append(theme)
+    _sauvegarder_themes(themes)
+    return theme
+
+
+@app.delete("/api/themes/{theme_id}")
+def supprimer_theme(theme_id: str) -> dict[str, Any]:
+    """Supprime un thème personnalisé enregistré."""
+    themes = _charger_themes()
+    restants = [t for t in themes if t.id != theme_id]
+    if len(restants) == len(themes):
+        raise HTTPException(status_code=404, detail="Thème personnalisé introuvable.")
+    _sauvegarder_themes(restants)
+    return {"deleted": True, "id": theme_id}
+
+
+def _fichier_historique() -> Path:
+    surcharge = os.environ.get("SLIDEFORGE_HISTORY_FILE", "").strip()
+    if surcharge:
+        return Path(surcharge)
+    return Path(__file__).resolve().parent / "data" / "history.json"
+
+
+def _maintenant_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _charger_historique() -> list[HistoryEntry]:
+    fichier = _fichier_historique()
+    if not fichier.exists():
+        fichier.parent.mkdir(parents=True, exist_ok=True)
+        fichier.write_text("[]", encoding="utf-8")
+        return []
+    try:
+        brut = json.loads(fichier.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    if not isinstance(brut, list):
+        return []
+    entrees: list[HistoryEntry] = []
+    for item in brut:
+        if isinstance(item, dict):
+            try:
+                entrees.append(HistoryEntry.model_validate(item))
+            except ValidationError:
+                continue
+    entrees.sort(key=lambda e: e.updated_at or e.created_at, reverse=True)
+    return entrees
+
+
+def _sauvegarder_historique(entrees: list[HistoryEntry]) -> None:
+    fichier = _fichier_historique()
+    fichier.parent.mkdir(parents=True, exist_ok=True)
+    triees = sorted(entrees, key=lambda e: e.updated_at or e.created_at, reverse=True)[:100]
+    contenu = json.dumps([e.model_dump() for e in triees], ensure_ascii=False, indent=2)
+    fd, chemin_tmp = tempfile.mkstemp(dir=str(fichier.parent), prefix=".history-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(contenu)
+        os.replace(chemin_tmp, fichier)
+    finally:
+        if os.path.exists(chemin_tmp):
+            try:
+                os.unlink(chemin_tmp)
+            except OSError:
+                pass
+
+
+def _resumer_entree_historique(entree: HistoryEntry) -> HistorySummary:
+    principales = [s for s in entree.slides if not s.is_appendix]
+    annexes = [s for s in entree.slides if s.is_appendix]
+    apercu = principales[0] if principales else entree.slides[0]
+    return HistorySummary(
+        id=entree.id,
+        title=entree.title or "Présentation SlideForge",
+        subtitle=entree.subtitle,
+        created_at=entree.created_at,
+        updated_at=entree.updated_at,
+        slide_count=len(principales) or len(entree.slides),
+        appendix_count=len(annexes),
+        style=entree.style,
+        custom_accent=entree.custom_accent,
+        custom_theme_name=entree.custom_theme.name if entree.custom_theme else None,
+        custom_theme=entree.custom_theme,
+        duration_minutes=entree.duration_minutes,
+        audience_preset=entree.audience_preset,
+        language=entree.language,
+        preview_slide=apercu,
+    )
+
+
+@app.get("/api/history", response_model=list[HistorySummary])
+def lister_historique() -> list[HistorySummary]:
+    """Liste les présentations enregistrées dans l'historique local (les plus récentes en premier)."""
+    return [_resumer_entree_historique(e) for e in _charger_historique()]
+
+
+@app.get("/api/history/{entry_id}", response_model=HistoryEntry)
+def lire_entree_historique(entry_id: str) -> HistoryEntry:
+    """Récupère une présentation complète depuis l'historique local pour la rouvrir dans l'atelier."""
+    for entree in _charger_historique():
+        if entree.id == entry_id:
+            return entree
+    raise HTTPException(status_code=404, detail="Présentation introuvable dans l'historique.")
+
+
+@app.post("/api/history", response_model=HistorySummary)
+def enregistrer_historique(entree: HistoryEntry) -> HistorySummary:
+    """Crée ou met à jour une présentation dans l'historique local (backend/data/history.json)."""
+    entrees = _charger_historique()
+    maintenant = _maintenant_iso()
+
+    if entree.id:
+        for i, existante in enumerate(entrees):
+            if existante.id == entree.id:
+                mise_a_jour = entree.model_copy(
+                    update={
+                        "title": entree.title or "Présentation SlideForge",
+                        "created_at": existante.created_at or maintenant,
+                        "updated_at": maintenant,
+                    }
+                )
+                entrees[i] = mise_a_jour
+                _sauvegarder_historique(entrees)
+                return _resumer_entree_historique(mise_a_jour)
+
+    nouveau_id = entree.id or f"{_slug_fichier(entree.title)[:36]}-{uuid.uuid4().hex[:8]}"
+    creee = entree.model_copy(
+        update={
+            "id": nouveau_id,
+            "title": entree.title or "Présentation SlideForge",
+            "created_at": entree.created_at or maintenant,
+            "updated_at": maintenant,
+        }
+    )
+    entrees.insert(0, creee)
+    _sauvegarder_historique(entrees)
+    return _resumer_entree_historique(creee)
+
+
+@app.delete("/api/history/{entry_id}")
+def supprimer_entree_historique(entry_id: str) -> dict[str, Any]:
+    """Supprime définitivement une présentation de l'historique local."""
+    entrees = _charger_historique()
+    restantes = [e for e in entrees if e.id != entry_id]
+    if len(restantes) == len(entrees):
+        raise HTTPException(status_code=404, detail="Présentation introuvable dans l'historique.")
+    _sauvegarder_historique(restantes)
+    return {"deleted": True, "id": entry_id}
+
+
+@app.post("/api/render", response_class=HTMLResponse)
+def render_deck(demande: RenderRequest) -> HTMLResponse:
+    """Injecte le storyboard JSON et les images Base64 dans backend/templates/deck.html via Jinja2."""
+    dossier = _dossier_templates()
+    if not (dossier / "deck.html").is_file():
+        raise HTTPException(status_code=500, detail="Le gabarit backend/templates/deck.html est introuvable.")
+
+    custom_theme_ctx = _resoudre_custom_theme(demande)
+    slides_preparees, nb_principales, total_secondes = _preparer_slides_rendu(demande)
+
+    env = Environment(
+        loader=FileSystemLoader(str(dossier)),
+        autoescape=select_autoescape(["html", "xml"]),
+    )
+    gabarit = env.get_template("deck.html")
+    html = gabarit.render(
+        title=demande.title or "Présentation SlideForge",
+        subtitle=demande.subtitle or "",
+        slides=slides_preparees,
+        style=demande.style,
+        transition=demande.transition,
+        progressive_reveal=demande.progressive_reveal,
+        custom_accent=demande.custom_accent,
+        custom_theme=custom_theme_ctx,
+        duration_minutes=demande.duration_minutes,
+        main_count=nb_principales or len(slides_preparees),
+        total_estimated_seconds=total_secondes,
+        total_estimated_label=_formater_duree_fr(total_secondes),
+        lang=demande.language,
+    )
+
+    nom_sortie = f"{_slug_fichier(demande.title)}.html"
+    return HTMLResponse(
+        content=html,
+        media_type="text/html; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{nom_sortie}"'},
+    )
+
+
+@app.post("/api/render/memo", response_class=HTMLResponse)
+def render_memo(demande: RenderRequest) -> HTMLResponse:
+    """Génère une fiche de synthèse / mémo oral imprimable (miniatures 16:9 + notes présentateur + timing)."""
+    dossier = _dossier_templates()
+    if not (dossier / "memo.html").is_file():
+        raise HTTPException(status_code=500, detail="Le gabarit backend/templates/memo.html est introuvable.")
+
+    custom_theme_ctx = _resoudre_custom_theme(demande)
+    slides_preparees, nb_principales, total_secondes = _preparer_slides_rendu(demande)
+
+    env = Environment(
+        loader=FileSystemLoader(str(dossier)),
+        autoescape=select_autoescape(["html", "xml"]),
+    )
+    gabarit = env.get_template("memo.html")
+    html = gabarit.render(
+        title=demande.title or "Présentation SlideForge",
+        subtitle=demande.subtitle or "",
+        slides=slides_preparees,
+        style=demande.style,
+        custom_accent=demande.custom_accent,
+        custom_theme=custom_theme_ctx,
+        duration_minutes=demande.duration_minutes,
+        audience_label=demande.audience_label,
+        main_count=nb_principales or len(slides_preparees),
+        total_estimated_seconds=total_secondes,
+        total_estimated_label=_formater_duree_fr(total_secondes),
+        lang=demande.language,
+    )
+
+    nom_sortie = f"{_slug_fichier(demande.title)}-memo-oral.html"
+    return HTMLResponse(
+        content=html,
+        media_type="text/html; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{nom_sortie}"'},
+    )
 
 
 # --- Interface compilée -------------------------------------------------------------------------------------

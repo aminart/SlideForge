@@ -1,0 +1,493 @@
+<!doctype html>
+{% set is_en = (lang | default('fr')) == 'en' %}
+<html
+  lang="{{ 'en' if is_en else 'fr' }}"
+  data-deck-style="{{ style | default('midnight') }}"
+  {% if custom_accent %}style="--brand-accent: {{ custom_accent }};"{% endif %}
+>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ title }} — {{ "Speaker cue card" if is_en else "Mémo oral" }}</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+
+    :root {
+      --font-sans: "Inter", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+      --font-serif: "Georgia", "Iowan Old Style", "Times New Roman", serif;
+      --font-mono: "Roboto Mono", ui-monospace, Consolas, monospace;
+      --brand-accent: #0F1D96;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #F4F5F9;
+      color: #1B1D2A;
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 24px;
+      background: #FFFFFF;
+      border-bottom: 1px solid #E2E4EC;
+    }
+
+    .toolbar-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #1B1D2A;
+    }
+
+    .toolbar-btn {
+      appearance: none;
+      border: 0;
+      border-radius: 8px;
+      background: #0F1D96;
+      color: #FFFFFF;
+      padding: 10px 18px;
+      font: 600 14px/1 var(--font-sans);
+      cursor: pointer;
+    }
+    .toolbar-btn:hover { background: #0A1470; }
+
+    .sheet {
+      max-width: 980px;
+      margin: 24px auto 48px;
+      padding: 32px 36px;
+      background: #FFFFFF;
+      border: 1px solid #E2E4EC;
+      border-radius: 14px;
+    }
+
+    .doc-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+      margin-bottom: 24px;
+      border-bottom: 2px solid #0F1D96;
+    }
+
+    .doc-kicker {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #0F1D96;
+      margin-bottom: 6px;
+    }
+
+    .doc-title {
+      margin: 0;
+      font-size: 28px;
+      font-weight: 800;
+      color: #11162B;
+      line-height: 1.15;
+    }
+
+    .doc-subtitle {
+      margin: 6px 0 0;
+      font-size: 14px;
+      color: #4A4E61;
+    }
+
+    .doc-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #EEF0FB;
+      color: #0F1D96;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .chip-muted {
+      background: #F2F3F8;
+      color: #4A4E61;
+    }
+
+    .chip-qa {
+      background: #EFEAF8;
+      color: #6B4FA3;
+    }
+
+    .section-divider {
+      margin: 28px 0 14px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: #EFEAF8;
+      color: #5B3E96;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .memo-row {
+      display: grid;
+      grid-template-columns: 320px minmax(0, 1fr);
+      gap: 22px;
+      padding: 18px 0;
+      border-bottom: 1px solid #E6E8F0;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .memo-row:last-child {
+      border-bottom: 0;
+    }
+
+    /* Miniature 16:9 fidèle */
+    .mini-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .mini-slide {
+      position: relative;
+      width: 320px;
+      height: 180px;
+      border-radius: 10px;
+      overflow: hidden;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      border: 1px solid #D5D8E3;
+    }
+
+    .mini-slide[data-theme="dark"] {
+      --s-ink: #F5F7FF;
+      --s-ink-muted: #9BA7CE;
+      --s-accent: #8293FF;
+      --s-surface: rgba(255, 255, 255, 0.08);
+      background: linear-gradient(155deg, #090D1C 0%, #141D3D 100%);
+      color: var(--s-ink);
+    }
+
+    .mini-slide[data-theme="light"] {
+      --s-ink: #11162B;
+      --s-ink-muted: #555E7E;
+      --s-accent: #0F1D96;
+      --s-surface: #FFFFFF;
+      background: linear-gradient(155deg, #F8F9FD 0%, #ECEFF8 100%);
+      color: var(--s-ink);
+    }
+
+    html[data-deck-style="editorial"] .mini-slide[data-theme="dark"] { background: #1E1714; --s-accent: #F08056; }
+    html[data-deck-style="editorial"] .mini-slide[data-theme="light"] { background: #F7F1E6; --s-accent: #C84B28; }
+    html[data-deck-style="emerald"] .mini-slide[data-theme="dark"] { background: #0A211B; --s-accent: #34D399; }
+    html[data-deck-style="emerald"] .mini-slide[data-theme="light"] { background: #ECF7F1; --s-accent: #047857; }
+    html[data-deck-style="cyber"] .mini-slide[data-theme="dark"] { background: #120924; --s-accent: #C084FC; }
+    html[data-deck-style="cyber"] .mini-slide[data-theme="light"] { background: #F5F1FE; --s-accent: #7C3AED; }
+    html[data-deck-style="monochrome"] .mini-slide[data-theme="dark"] { background: #101013; --s-accent: #FB475E; }
+    html[data-deck-style="monochrome"] .mini-slide[data-theme="light"] { background: #FFFFFF; --s-accent: #DC1E3C; }
+    html[data-deck-style="corporate"] .mini-slide[data-theme="dark"] { background: #0E1529; --s-accent: var(--brand-accent); }
+    html[data-deck-style="corporate"] .mini-slide[data-theme="light"] { background: #F7F8FC; --s-accent: var(--brand-accent); }
+
+    .mini-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.42;
+    }
+
+    .mini-inner {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .mini-kicker {
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--s-accent);
+    }
+
+    .mini-stat {
+      font-size: 34px;
+      font-weight: 900;
+      line-height: 1;
+      color: var(--s-accent);
+    }
+
+    .mini-headline {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+      line-height: 1.18;
+      color: var(--s-ink);
+    }
+
+    .mini-items {
+      margin: 2px 0 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 10.5px;
+      color: var(--s-ink-muted);
+    }
+
+    .mini-split {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 10px;
+      align-items: center;
+      height: 100%;
+    }
+
+    .mini-thumb-img {
+      width: 100%;
+      height: 124px;
+      object-fit: cover;
+      border-radius: 6px;
+      border: 1px solid rgba(128, 138, 178, 0.25);
+    }
+
+    .mini-diagram-tag {
+      padding: 8px;
+      border-radius: 6px;
+      background: var(--s-surface);
+      border: 1px solid rgba(128, 138, 178, 0.28);
+      font-size: 10px;
+      font-weight: 700;
+      text-align: center;
+      color: var(--s-accent);
+    }
+
+    .mini-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #5A5F73;
+      font-family: var(--font-mono);
+    }
+
+    /* Colonne Notes orales */
+    .notes-col {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .notes-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .notes-slide-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      color: #11162B;
+    }
+
+    .notes-timing {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: #0F1D96;
+      background: #EEF0FB;
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+
+    .notes-body {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.62;
+      color: #2B2E3E;
+      white-space: pre-wrap;
+    }
+
+    .notes-empty {
+      margin: 0;
+      font-size: 13px;
+      font-style: italic;
+      color: #7A8099;
+    }
+
+    @media (max-width: 760px) {
+      .memo-row { grid-template-columns: 1fr; }
+      .mini-slide { width: 100%; height: auto; aspect-ratio: 16 / 9; }
+    }
+
+    @page {
+      size: A4 portrait;
+      margin: 12mm;
+    }
+
+    @media print {
+      * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+      html, body { background: #FFFFFF !important; }
+      .toolbar { display: none !important; }
+      .sheet {
+        max-width: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+      }
+      .memo-row {
+        grid-template-columns: 270px minmax(0, 1fr);
+        gap: 18px;
+        padding: 14px 0;
+      }
+      .mini-slide {
+        width: 270px;
+        height: 152px;
+        padding: 14px 16px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span class="toolbar-title">{{ "Summary & Speaker Cue Card" if is_en else "Fiche de synthèse / Mémo oral" }} — {{ title }}</span>
+    <button type="button" class="toolbar-btn" onclick="window.print()">{{ "Print / Save as PDF" if is_en else "Imprimer / Enregistrer en PDF" }}</button>
+  </div>
+
+  <main class="sheet">
+    <header class="doc-header">
+      <div>
+        <div class="doc-kicker">{{ "SlideForge Speaker Cue Card" if is_en else "Mémo oral SlideForge" }}</div>
+        <h1 class="doc-title">{{ title }}</h1>
+        {% if subtitle %}<p class="doc-subtitle">{{ subtitle }}</p>{% endif %}
+      </div>
+      <div class="doc-meta">
+        <span class="chip">{{ main_count }} {{ "main slides" if is_en else "slides principales" }}</span>
+        {% if slides|length > main_count %}
+        <span class="chip chip-qa">+ {{ slides|length - main_count }} {{ "Q&A appendix" if is_en else "annexes Q&A" }}</span>
+        {% endif %}
+        <span class="chip">{{ "Estimated time:" if is_en else "Temps estimé :" }} ~{{ total_estimated_label }}</span>
+        <span class="chip chip-muted">{{ "Slot:" if is_en else "Créneau :" }} {{ duration_minutes }} min</span>
+        {% if audience_label %}<span class="chip chip-muted">{{ audience_label }}</span>{% endif %}
+      </div>
+    </header>
+
+    {% set appendix_started = namespace(value=false) %}
+    {% for slide in slides %}
+      {% if slide.is_appendix and not appendix_started.value %}
+        {% set appendix_started.value = true %}
+        <div class="section-divider">{% if is_en %}Appendix slides (Q&amp;A — hidden from main flow){% else %}Slides d'annexe (Questions-Réponses — masquées du flux principal){% endif %}</div>
+      {% endif %}
+
+      <section class="memo-row">
+        <div class="mini-wrap">
+          <div class="mini-slide" data-theme="{{ slide.theme }}">
+            {% if slide.layout == "full_bleed_image" and slide.image_data %}
+            <img class="mini-bg" src="{{ slide.image_data }}" alt="" />
+            {% endif %}
+
+            {% if slide.layout == "split_visual" %}
+            <div class="mini-split">
+              <div class="mini-inner">
+                {% if slide.kicker %}<span class="mini-kicker">{{ slide.kicker }}</span>{% endif %}
+                <p class="mini-headline">{{ slide.headline }}</p>
+                {% if slide.body_items %}
+                <ul class="mini-items">
+                  {% for item in slide.body_items[:3] %}
+                  <li>• {{ item }}</li>
+                  {% endfor %}
+                </ul>
+                {% endif %}
+              </div>
+              <div>
+                {% if slide.image_data %}
+                <img class="mini-thumb-img" src="{{ slide.image_data }}" alt="" />
+                {% elif slide.diagram_code or slide.svg_graphic %}
+                <div class="mini-diagram-tag">Schéma vivant</div>
+                {% else %}
+                <div class="mini-diagram-tag">Visuel</div>
+                {% endif %}
+              </div>
+            </div>
+            {% else %}
+            <div class="mini-inner">
+              {% if slide.kicker %}<span class="mini-kicker">{{ slide.kicker }}</span>{% endif %}
+              {% if slide.layout == "big_stat" and slide.stat %}
+              <div class="mini-stat">{{ slide.stat }}</div>
+              {% elif slide.layout == "donut_metric" and slide.donut_geom %}
+              <div class="mini-stat">{{ slide.donut_geom.display_stat }}</div>
+              {% endif %}
+              <p class="mini-headline">{{ slide.headline }}</p>
+              {% if slide.layout == "scale_bars" and slide.scale_bars_rows %}
+              <ul class="mini-items">
+                {% for row in slide.scale_bars_rows[:3] %}
+                <li>▪ {{ row.label }} : {{ row.display_value }}</li>
+                {% endfor %}
+              </ul>
+              {% elif slide.layout == "sparkline_trend" and slide.sparkline_geom %}
+              <ul class="mini-items">
+                <li>↗ {% for pt in slide.sparkline_geom.points %}{{ pt.label }} ({{ pt.display_value }}){% if not loop.last %} → {% endif %}{% endfor %}</li>
+              </ul>
+              {% elif slide.layout == "custom_visual" %}
+              <div class="mini-diagram-tag">{{ "Schéma SVG sur mesure" if slide.custom_svg else "Visuel sur mesure" }}</div>
+              {% elif slide.body_items %}
+              <ul class="mini-items">
+                {% for item in slide.body_items[:3] %}
+                <li>• {{ item }}</li>
+                {% endfor %}
+              </ul>
+              {% endif %}
+            </div>
+            {% endif %}
+          </div>
+          <div class="mini-meta">
+            <span>{% if slide.is_appendix %}{{ "Q&A Appendix" if is_en else "Annexe Q&A" }}{% else %}Slide {{ loop.index }}{% endif %} · {{ slide.layout }}</span>
+            <span>{{ ("Light" if slide.theme == "light" else "Dark") if is_en else ("Clair" if slide.theme == "light" else "Sombre") }}</span>
+          </div>
+        </div>
+
+        <div class="notes-col">
+          <div class="notes-head">
+            <h2 class="notes-slide-title">
+              {% if slide.is_appendix %}[Q&amp;A] {% else %}{{ loop.index }}. {% endif %}{{ slide.headline }}
+            </h2>
+            <span class="notes-timing">
+              ~{{ slide.estimated_label }}{% if not slide.is_appendix %} · {{ "cumulative" if is_en else "cumul" }} {{ slide.cumulative_label }}{% endif %}
+            </span>
+          </div>
+          {% if slide.speaker_notes %}
+          <p class="notes-body">{{ slide.speaker_notes }}</p>
+          {% else %}
+          <p class="notes-empty">{{ "No speaker notes for this slide." if is_en else "Aucune note présentateur renseignée pour cette slide." }}</p>
+          {% endif %}
+        </div>
+      </section>
+    {% endfor %}
+  </main>
+</body>
+</html>
