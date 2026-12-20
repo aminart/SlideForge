@@ -26,6 +26,7 @@ from markitdown import MarkItDown
 from PIL import Image
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+import qualite
 import studiodock_ia
 from app_info import APP_ID, APP_NAME, VERSION, dossier_interface
 
@@ -320,6 +321,15 @@ class Slide(BaseModel):
     target_percent: float | None = Field(default=None, ge=0.0, le=100.0)
     is_appendix: bool = False
     speaker_notes: str = ""
+    # Alertes de la relecture (chiffre introuvable dans le document, slide chargée…), affichées dans l'atelier.
+    alerts: list[str] = Field(default_factory=list)
+
+    @field_validator("alerts", mode="before")
+    @classmethod
+    def _normaliser_alertes(cls, v: Any) -> list[str]:
+        if not isinstance(v, list):
+            return []
+        return [str(a).strip() for a in v if isinstance(a, str) and a.strip()][:12]
 
     @field_validator("layout", mode="before")
     @classmethod
@@ -479,14 +489,26 @@ class Slide(BaseModel):
 class Storyboard(BaseModel):
     title: str = "Présentation SlideForge"
     subtitle: str = ""
+    # Le fil rouge du plan narratif : l'idée unique à retenir, et ce que l'audience doit faire en sortant.
+    key_message: str = ""
+    audience_action: str = ""
+    # Ce que la relecture automatique a corrigé, slide par slide.
+    review: list[str] = Field(default_factory=list)
     slides: list[Slide] = Field(min_length=1)
 
-    @field_validator("title", "subtitle", mode="before")
+    @field_validator("title", "subtitle", "key_message", "audience_action", mode="before")
     @classmethod
     def _str_propre(cls, v: Any) -> str:
         if v is None:
             return ""
         return str(v).strip()
+
+    @field_validator("review", mode="before")
+    @classmethod
+    def _normaliser_revue(cls, v: Any) -> list[str]:
+        if not isinstance(v, list):
+            return []
+        return [str(a).strip() for a in v if isinstance(a, str) and a.strip()][:40]
 
 
 class StoryboardRequest(BaseModel):
@@ -508,6 +530,8 @@ class SlideRewriteRequest(BaseModel):
     audience_preset: AudiencePreset | None = None
     duration_minutes: DurationMinutes | None = None
     language: str = Field(default="fr")
+    # Document d'origine : s'il est fourni, la slide reformulée repasse les contrôles (chiffres, densité).
+    source_markdown: str = ""
 
 
 class CustomTheme(BaseModel):
@@ -659,7 +683,7 @@ RÈGLES STRICTES "ANTI-POWERPOINT" :
 1. 1 slide = 1 idée forte et mémorable. Jamais de mur de texte, jamais de listes à puces verbeuses.
 2. Maximum 15 à 20 mots visibles au total sur chaque slide (kicker + headline + body_items + stat).
    - `kicker` : 1 à 3 mots (catégorie ou repère).
-   - `headline` : 3 à 9 mots maximum, percutants, verbe d'action ou formule choc.
+   - `headline` : 3 à 9 mots maximum. Hors ouverture et citation, c'est une AFFIRMATION (sujet + verbe) qui dit ce que l'audience doit retenir, jamais un simple intitulé de sujet (« Résultats 2025 » ✗ → « Nos ventes ont doublé en 2025 » ✓).
    - `body_items` : ultra-courts (2 à 7 mots par entrée), pas de phrases longues.
    - Tout le discours explicatif, le contexte, les nuances et les transitions vont EXCLUSIVEMENT dans `speaker_notes` (2 à 4 phrases naturelles prêtes à être dites à l'oral).
 3. Alternance stricte des thèmes `dark` et `light` d'une slide à la suivante (ex: slide 1 dark, slide 2 light, slide 3 dark, etc.).
@@ -667,7 +691,7 @@ RÈGLES STRICTES "ANTI-POWERPOINT" :
 5. Structure narrative :
    - Slide 1 : obligatoirement `hero_title` (titre d'ouverture mémorable).
    - Dernière slide : obligatoirement `takeaway` (message final ou appel à l'action).
-   - Utilise un large éventail parmi les 9 layouts autorisés :
+   - Utilise un large éventail parmi les 13 layouts autorisés :
      * `hero_title` : ouverture (`headline` = titre, `body_items` = 0 à 2 repères courts ex. contexte/sous-titre).
      * `big_stat` : chiffre clé monumental (`stat` = ex. "78 %", "3,4×", "-42 %" ; `headline` = sens du chiffre ; `body_items` = 0 à 1 courte source).
      * `contrast` : opposition avant/après ou problème/solution (`body_items` = EXACTEMENT 2 items au format "Label : idée courte", ex. "Avant : Processus manuel lent", "Après : Décision en temps réel").
@@ -685,6 +709,11 @@ RÈGLES STRICTES "ANTI-POWERPOINT" :
    - Sur 1 à 2 slides `split_visual` où un processus, une architecture ou une répartition chiffrée vaut mieux qu'une photo, fournis un schéma Mermaid concis dans `diagram_code` (ex. `flowchart LR\n  A[Collecte] --> B[Analyse IA]\n  B --> C[Décision]` ou `sequenceDiagram\n  Client->>Equipe: Besoin\n  Equipe-->>Client: Prototype` ou `pie title Répartition\n  "Temps gagné" : 62\n  "Reste" : 38`). Garde les libellés très courts (2 à 4 mots par nœud, 3 à 5 nœuds max).
 7. Slides d'annexe Q&A (`is_appendix`) :
    - Si demandé, garde volontairement les tableaux chiffrés détaillés, la méthodologie fine ou les objections probables hors du discours principal pour créer 2 à 3 slides placées APRÈS la conclusion `takeaway`, marquées `"is_appendix": true`.
+8. Exactitude des chiffres (non négociable) :
+   - Chaque chiffre affiché (`stat`, `chart_data`, `target_percent`, textes) ou dit dans `speaker_notes` doit figurer dans le document source. N'invente, n'extrapole et n'arrondis jamais un chiffre au point d'en changer le sens.
+   - Si le document ne donne pas les données d'un graphique, n'utilise pas `scale_bars`, `sparkline_trend`, `donut_metric` ni `big_stat` pour ce propos : choisis un layout textuel.
+9. Plan narratif :
+   - Si un PLAN NARRATIF est fourni, suis-le slide par slide : même nombre de slides principales, même ordre, même idée par slide. Reprends ses titres-affirmations (tu peux les raccourcir) et ses preuves, et ajoute les slides d'annexe éventuelles après lui.
 
 FORMAT DE SORTIE :
 Réponds UNIQUEMENT avec un objet JSON valide (sans texte avant ni après, sans balise markdown) respectant exactement ce schéma :
@@ -713,6 +742,52 @@ Réponds UNIQUEMENT avec un objet JSON valide (sans texte avant ni après, sans 
     }
   ]
 }"""
+
+
+PROMPT_PLAN_NARRATIF = """Tu es SlideForge, scénariste de présentations orales à fort impact. Avant toute slide, tu construis l'HISTOIRE.
+
+À partir du document fourni :
+1. Dégage le MESSAGE CENTRAL : une seule phrase que l'audience doit pouvoir répéter en sortant.
+2. Dégage l'ACTION ATTENDUE : ce que l'audience doit décider, faire ou croire après la présentation.
+3. Construis un arc narratif en actes : `situation` (le point de départ partagé), `tension` (le problème, l'enjeu, ce qui change), `resolution` (la réponse, les preuves, le plan), `conclusion` (l'appel à l'action).
+4. Découpe-le en slides principales (sans annexe). Pour chaque slide :
+   - `headline` : une AFFIRMATION complète de 3 à 9 mots (sujet + verbe) qui dit ce qu'il faut retenir, jamais un intitulé de sujet. Lus à la suite, les titres doivent raconter toute l'histoire à eux seuls.
+   - `purpose` : le rôle de la slide dans l'histoire, en quelques mots.
+   - `evidence` : les faits et chiffres EXACTS du document qui prouvent l'affirmation, recopiés tels quels (ou une chaîne vide s'il n'y en a pas). N'invente aucun chiffre.
+   - `layout` : le layout le plus parlant parmi hero_title, big_stat, contrast, three_pillars, split_visual, full_bleed_image, timeline, quote, takeaway, scale_bars, donut_metric, sparkline_trend, custom_visual (les layouts chiffrés seulement si `evidence` contient les données).
+   La première slide ouvre (hero_title), la dernière conclut sur l'action attendue (takeaway).
+
+Réponds UNIQUEMENT avec un objet JSON valide :
+{
+  "key_message": "Le message central en une phrase",
+  "audience_action": "Ce que l'audience doit faire en sortant",
+  "slides": [
+    {"act": "situation | tension | resolution | conclusion", "headline": "Affirmation", "purpose": "Rôle", "evidence": "Faits exacts ou vide", "layout": "..."}
+  ]
+}"""
+
+
+PROMPT_RELECTURE = """Tu es SlideForge, directeur artistique et éditeur exigeant. Tu relis un storyboard de présentation orale avant qu'il parte chez l'orateur.
+
+Pour chaque slide principale, vérifie :
+1. UNE seule idée par slide.
+2. Le `headline` est une affirmation (sujet + verbe) qui dit ce qu'il faut retenir, pas un intitulé de sujet (sauf ouverture `hero_title` et citation `quote`), en 9 mots au plus.
+3. Lus à la suite, les titres racontent l'histoire et servent le message central.
+4. Le layout et le visuel servent le propos (un chiffre fort → big_stat, une comparaison chiffrée → scale_bars, une évolution → sparkline_trend, une opposition → contrast…), et le format du layout est respecté.
+5. 20 mots visibles au plus (kicker + headline + body_items + stat) ; le reste va dans `speaker_notes`.
+6. Aucun chiffre absent des faits du document : corrige-le avec le chiffre exact, ou retire-le et change de layout.
+7. Les `speaker_notes` sont naturelles, prêtes à être dites, et alignées avec la slide.
+
+Les problèmes déjà détectés automatiquement te sont signalés : corrige-les en priorité.
+Ne corrige QUE les slides qui en ont besoin et garde la langue de la présentation. Pour chaque correction, renvoie la slide complète (mêmes champs que dans le storyboard) et une raison courte, compréhensible par l'orateur.
+
+Réponds UNIQUEMENT avec un objet JSON valide :
+{
+  "corrections": [
+    {"index": 0, "reason": "Titre reformulé en affirmation", "slide": { ...slide complète... }}
+  ]
+}
+Si tout est bon : {"corrections": []}"""
 
 
 def _dossier_templates() -> Path:
@@ -747,8 +822,29 @@ def _extraire_json(texte: str) -> dict[str, Any]:
     raise ValueError("Le modèle d'IA n'a pas renvoyé un JSON exploitable.")
 
 
+LAYOUTS_DONNEES: frozenset[str] = frozenset({"big_stat", "scale_bars", "sparkline_trend", "donut_metric"})
+
+
+def _layout_compatible(layout: SlideLayout, slide: Slide) -> bool:
+    """Le contenu de la slide suffit-il à remplir ce layout sans rien inventer ?"""
+    donnees = slide.model_dump(include={"layout", "body_items", "chart_data", "target_percent", "stat"})
+    donnees["layout"] = layout
+    return not qualite.problemes_structure(donnees)
+
+
+def _layout_de_repli(slide: Slide) -> SlideLayout:
+    """Layout textuel qui accueille le contenu existant quand les données d'un graphique manquent."""
+    if slide.layout == "donut_metric" and slide.stat:
+        return "big_stat"
+    for candidat in ("three_pillars", "contrast", "timeline"):
+        if _layout_compatible(candidat, slide):
+            return candidat
+    return "takeaway"
+
+
 def _normaliser_storyboard(storyboard: Storyboard) -> Storyboard:
-    """Garantit l'ordre (slides principales puis annexes Q&A), l'alternance dark/light et l'absence de doublon de layout."""
+    """Garantit l'ordre (slides principales puis annexes Q&A), l'alternance dark/light, l'absence de doublon de
+    layout, et qu'aucun layout chiffré ne reste sans données (jamais de valeur inventée pour le remplir)."""
     principales = [s for s in storyboard.slides if not s.is_appendix]
     annexes = [s for s in storyboard.slides if s.is_appendix]
     if not principales:
@@ -761,8 +857,7 @@ def _normaliser_storyboard(storyboard: Storyboard) -> Storyboard:
         "contrast",
         "timeline",
         "big_stat",
-        "quote",
-        "full_bleed_image",
+        "takeaway",
     )
 
     precedent_layout: SlideLayout | None = None
@@ -773,13 +868,19 @@ def _normaliser_storyboard(storyboard: Storyboard) -> Storyboard:
         layout = slide.layout
         theme = slide.theme
 
+        if layout in LAYOUTS_DONNEES and not _layout_compatible(layout, slide):
+            layout = _layout_de_repli(slide)
+            slide = slide.model_copy(update={"layout": layout})
+
         if precedent_theme is not None and theme == precedent_theme:
             theme = "light" if precedent_theme == "dark" else "dark"
 
         if precedent_layout is not None and layout == precedent_layout:
             suivant_layout = slides[index + 1].layout if index + 1 < len(slides) else None
             for candidat in alternatives:
-                if candidat != precedent_layout and candidat != suivant_layout:
+                if candidat in {precedent_layout, suivant_layout}:
+                    continue
+                if candidat == "split_visual" or _layout_compatible(candidat, slide):
                     layout = candidat
                     break
 
@@ -787,19 +888,13 @@ def _normaliser_storyboard(storyboard: Storyboard) -> Storyboard:
         if layout in {"split_visual", "full_bleed_image"} and not image_query:
             image_query = f"Visuel éditorial illustrant : {slide.headline}"
 
-        stat = slide.stat
-        if layout == "big_stat" and not stat:
-            stat = "100 %"
-
-        mise_a_jour = slide.model_copy(
-            update={"layout": layout, "theme": theme, "image_query": image_query, "stat": stat}
-        )
+        mise_a_jour = slide.model_copy(update={"layout": layout, "theme": theme, "image_query": image_query})
         normalisees.append(mise_a_jour)
         precedent_layout = layout
         precedent_theme = theme
 
     titre = storyboard.title or (normalisees[0].headline if normalisees else "Présentation SlideForge")
-    return Storyboard(title=titre, subtitle=storyboard.subtitle, slides=normalisees)
+    return storyboard.model_copy(update={"title": titre, "slides": normalisees})
 
 
 PROMPT_REFORMULATION_SLIDE = """Tu es SlideForge, expert en présentations orales Anti-PowerPoint.
@@ -817,6 +912,7 @@ RÈGLES :
   * `scale_bars` / `sparkline_trend` : garde ou mets à jour `chart_data` (liste `{"label", "value", "display_value", "highlight"}`).
   * `donut_metric` : garde ou mets à jour `target_percent` (0-100) et `stat`.
   * `custom_visual` : garde ou mets à jour `custom_svg` (`<svg viewBox="0 0 800 450">...</svg>` utilisant uniquement `var(--accent)`, `var(--muted)`, `currentColor`, sans ressource externe) et/ou `image_prompt`.
+- N'invente aucun chiffre : garde ceux de la slide ou ceux des faits du document s'ils sont fournis.
 - Mets à jour `speaker_notes` pour que le discours oral soit fluide et parfaitement aligné avec la slide reformulée.
 - Réponds UNIQUEMENT avec l'objet JSON de la slide (sans texte autour, sans balise markdown) :
 {
@@ -1054,12 +1150,21 @@ def _appeler_ia_storyboard(demande: StoryboardRequest) -> Storyboard:
     if demande.audience and demande.audience.strip():
         consignes.append(f"Précision d'audience / tonalité : {demande.audience.strip()}.")
 
-    message_utilisateur = (
-        "\n".join(consignes)
-        + "\n\nTransforme le document Markdown ci-dessous en storyboard JSON Anti-PowerPoint :\n\n"
+    # Passe 1 : l'histoire avant les slides (message central, arc, un titre-affirmation par slide).
+    plan = _generer_plan_narratif(consignes, markdown_source)
+
+    message_utilisateur = "\n".join(consignes)
+    if plan:
+        message_utilisateur += (
+            "\n\nPLAN NARRATIF VALIDÉ (suis-le slide par slide) :\n"
+            + json.dumps(plan, ensure_ascii=False, indent=2)
+        )
+    message_utilisateur += (
+        "\n\nTransforme le document Markdown ci-dessous en storyboard JSON Anti-PowerPoint :\n\n"
         + markdown_source
     )
 
+    # Passe 2 : les slides.
     _, brut_json = _appeler_ia_json(PROMPT_SYSTEME_ANTIPPT, message_utilisateur, temperature=0.4)
 
     try:
@@ -1072,7 +1177,128 @@ def _appeler_ia_storyboard(demande: StoryboardRequest) -> Storyboard:
             detail=f"Réponse IA invalide : impossible de construire le storyboard ({exc}).",
         ) from exc
 
-    return _normaliser_storyboard(storyboard)
+    storyboard = _normaliser_storyboard(storyboard)
+    if plan:
+        storyboard = storyboard.model_copy(
+            update={"key_message": plan["key_message"], "audience_action": plan["audience_action"]}
+        )
+
+    # Passe 3 : relecture par l'IA, guidée par les contrôles automatiques, puis alertes restantes.
+    source = qualite.nombres_du_texte(demande.markdown)
+    langue = qualite.langue_courte(demande.language)
+    storyboard = _relire_storyboard(storyboard, source, consignes, demande.markdown, langue)
+    return _avec_alertes(storyboard, source, langue)
+
+
+def _generer_plan_narratif(consignes: list[str], markdown_source: str) -> dict[str, Any] | None:
+    """Passe 1 : message central, action attendue et un titre-affirmation par slide. Sans plan exploitable, la
+    génération continue en une passe ; un fournisseur injoignable ou trop lent arrête tout de suite."""
+    message = (
+        "\n".join(consignes)
+        + "\n\nConstruis le plan narratif de la présentation à partir de ce document :\n\n"
+        + markdown_source
+    )
+    try:
+        _, brut = _appeler_ia_json(PROMPT_PLAN_NARRATIF, message, temperature=0.5)
+    except HTTPException as exc:
+        if exc.status_code in {503, 504}:
+            raise
+        return None
+
+    slides_plan: list[dict[str, str]] = []
+    for item in brut.get("slides") or []:
+        if not isinstance(item, dict):
+            continue
+        titre = str(item.get("headline") or "").strip()
+        if not titre:
+            continue
+        slides_plan.append(
+            {
+                cle: str(item.get(cle) or "").strip()[:600]
+                for cle in ("act", "headline", "purpose", "evidence", "layout")
+            }
+        )
+    if len(slides_plan) < 2:
+        return None
+    return {
+        "key_message": str(brut.get("key_message") or "").strip()[:300],
+        "audience_action": str(brut.get("audience_action") or "").strip()[:300],
+        "slides": slides_plan[:30],
+    }
+
+
+CHAMPS_CORRIGEABLES = frozenset(
+    {
+        "layout", "kicker", "headline", "body_items", "stat", "chart_data", "target_percent",
+        "image_query", "image_prompt", "diagram_code", "speaker_notes",
+    }
+)
+
+
+def _relire_storyboard(
+    storyboard: Storyboard,
+    source: set[float],
+    consignes: list[str],
+    markdown: str,
+    langue: str,
+) -> Storyboard:
+    """Passe 3 : un directeur artistique relit le deck et ne renvoie que les slides à corriger. Si la relecture
+    échoue, le storyboard de la passe 2 est gardé tel quel."""
+    problemes = []
+    for index, slide in enumerate(storyboard.slides):
+        for alerte in qualite.alertes_slide(slide.model_dump(), source, langue):
+            problemes.append(f"- Slide {index}: {alerte}")
+
+    a_relire = [
+        {"index": index, **slide.model_dump(exclude={"image_data", "custom_svg", "svg_graphic", "alerts"})}
+        for index, slide in enumerate(storyboard.slides)
+    ]
+    morceaux = list(consignes)
+    if storyboard.key_message:
+        morceaux.append(f"Message central : {storyboard.key_message}")
+    if storyboard.audience_action:
+        morceaux.append(f"Action attendue de l'audience : {storyboard.audience_action}")
+    faits = qualite.lignes_chiffrees(markdown)
+    morceaux.append("\nFaits chiffrés du document (seule source autorisée pour les chiffres) :\n" + (faits or "(aucun)"))
+    morceaux.append("\nProblèmes détectés automatiquement :\n" + ("\n".join(problemes) or "(aucun)"))
+    morceaux.append("\nStoryboard à relire (JSON) :\n" + json.dumps(a_relire, ensure_ascii=False, indent=2))
+
+    try:
+        _, brut = _appeler_ia_json(PROMPT_RELECTURE, "\n".join(morceaux), temperature=0.2)
+    except HTTPException:
+        return storyboard
+
+    slides = list(storyboard.slides)
+    revue: list[str] = []
+    for correction in brut.get("corrections") or []:
+        if not isinstance(correction, dict) or not isinstance(correction.get("slide"), dict):
+            continue
+        index = correction.get("index")
+        if isinstance(index, str) and index.strip().isdigit():
+            index = int(index)
+        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(slides):
+            continue
+        fusion = slides[index].model_dump()
+        fusion.update({k: v for k, v in correction["slide"].items() if k in CHAMPS_CORRIGEABLES})
+        try:
+            slides[index] = Slide.model_validate(fusion)
+        except ValidationError:
+            continue
+        raison = str(correction.get("reason") or "").strip()[:200]
+        revue.append(f"Slide {index + 1} : {raison}" if raison else f"Slide {index + 1}")
+
+    if not revue:
+        return storyboard
+    corrige = _normaliser_storyboard(storyboard.model_copy(update={"slides": slides}))
+    return corrige.model_copy(update={"review": revue})
+
+
+def _avec_alertes(storyboard: Storyboard, source: set[float], langue: str) -> Storyboard:
+    slides = [
+        slide.model_copy(update={"alerts": qualite.alertes_slide(slide.model_dump(), source, langue)})
+        for slide in storyboard.slides
+    ]
+    return storyboard.model_copy(update={"slides": slides})
 
 
 def _appeler_ia_reformulation_slide(demande: SlideRewriteRequest) -> Slide:
@@ -1080,7 +1306,7 @@ def _appeler_ia_reformulation_slide(demande: SlideRewriteRequest) -> Slide:
     if not consigne:
         raise HTTPException(status_code=422, detail="Précisez une consigne de reformulation.")
 
-    slide_sans_image = demande.slide.model_dump(exclude={"image_data"})
+    slide_sans_image = demande.slide.model_dump(exclude={"image_data", "alerts"})
     langue_norm = (demande.language or "fr").strip().lower()
     if langue_norm.startswith("en"):
         contexte = ["Language: English (en). Write all rewritten slide text and speaker_notes strictly in English."]
@@ -1100,6 +1326,9 @@ def _appeler_ia_reformulation_slide(demande: SlideRewriteRequest) -> Slide:
         + f"\n\nConsigne de reformulation : {consigne}\n\nSlide actuelle (JSON) :\n"
         + json.dumps(slide_sans_image, ensure_ascii=False, indent=2)
     )
+    faits = qualite.lignes_chiffrees(demande.source_markdown, budget=6_000)
+    if faits:
+        message += "\n\nFaits chiffrés du document (seule source autorisée pour les chiffres) :\n" + faits
 
     _, brut_json = _appeler_ia_json(PROMPT_REFORMULATION_SLIDE, message, temperature=0.45)
 
@@ -1118,6 +1347,11 @@ def _appeler_ia_reformulation_slide(demande: SlideRewriteRequest) -> Slide:
         update={
             "image_data": demande.slide.image_data,
             "is_appendix": demande.slide.is_appendix,
+            "alerts": qualite.alertes_slide(
+                nouvelle.model_dump(),
+                qualite.nombres_du_texte(demande.source_markdown) if demande.source_markdown.strip() else None,
+                demande.language,
+            ),
         }
     )
 
@@ -1201,16 +1435,13 @@ def reformuler_slide(demande: SlideRewriteRequest) -> Slide:
 
 
 def _enrichir_graphique_slide(donnees: dict[str, Any]) -> None:
-    """Calcule les géométries SVG/CSS pures pour scale_bars, donut_metric et sparkline_trend."""
+    """Calcule les géométries SVG/CSS pures pour scale_bars, donut_metric et sparkline_trend. Sans données, rien
+    n'est calculé et le gabarit affiche un emplacement vide : jamais de valeurs d'exemple dans un deck."""
     layout = donnees.get("layout")
     items = donnees.get("chart_data") or []
 
     if layout == "scale_bars":
-        source = items if items else [
-            {"label": "Option A", "value": 42.0, "display_value": "42", "highlight": False},
-            {"label": "Option B", "value": 68.0, "display_value": "68", "highlight": False},
-            {"label": "Cible", "value": 95.0, "display_value": "95", "highlight": True},
-        ]
+        source = items
         max_val = max((abs(float(it.get("value", 0))) for it in source), default=1.0) or 1.0
         rows = []
         for idx, it in enumerate(source[:6]):
@@ -1231,7 +1462,10 @@ def _enrichir_graphique_slide(donnees: dict[str, Any]) -> None:
     elif layout == "donut_metric":
         pct = donnees.get("target_percent")
         if pct is None:
-            pct = _parser_nombre_souple(donnees.get("stat"), 75.0)
+            pct = qualite.pourcentage_du_stat(donnees.get("stat"))
+        if pct is None:
+            donnees["donut_geom"] = None
+            return
         pct = max(0.0, min(100.0, float(pct)))
         rayon = 124.0
         circonference = 2.0 * math.pi * rayon
@@ -1246,13 +1480,10 @@ def _enrichir_graphique_slide(donnees: dict[str, Any]) -> None:
         }
 
     elif layout == "sparkline_trend":
-        source = items if len(items) >= 2 else [
-            {"label": "T1", "value": 24.0, "display_value": "24", "highlight": False},
-            {"label": "T2", "value": 38.0, "display_value": "38", "highlight": False},
-            {"label": "T3", "value": 52.0, "display_value": "52", "highlight": False},
-            {"label": "T4", "value": 86.0, "display_value": "86", "highlight": True},
-        ]
-        source = source[:8]
+        if len(items) < 2:
+            donnees["sparkline_geom"] = None
+            return
+        source = items[:8]
         w, h = 1040.0, 310.0
         pad_l, pad_r, pad_t, pad_b = 58.0, 58.0, 52.0, 42.0
         vals = [float(it.get("value", 0)) for it in source]

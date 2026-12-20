@@ -1,0 +1,226 @@
+"""Storyboard en trois passes (plan narratif, slides, relecture) et garde-fous sur les chiffres."""
+import json
+import sys
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+RACINE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RACINE / "backend"))
+
+import main as backend_main  # noqa: E402
+import qualite  # noqa: E402
+import studiodock_ia  # noqa: E402
+
+client = TestClient(backend_main.app)
+
+DOCUMENT = """# Bilan 2025
+Le chiffre d'affaires atteint 1 234,5 k€, soit +42 % sur un an.
+Le taux d'adoption interne est de 78 %.
+Coûts : 1,4 M€ en 2024, 980 k€ en 2025.
+Prochaine étape : le budget 2026.
+"""
+
+
+# --- Contrôles sans IA ----------------------------------------------------------------------------------
+
+def test_nombres_du_document_formats_fr_et_en():
+    source = qualite.nombres_du_texte(DOCUMENT + "\nRevenue: 2,500.75 USD. Users: 12,000.")
+    for valeur in (1234.5, 42.0, 78.0, 1.4, 1_400_000.0, 980.0, 980_000.0, 2025.0, 2500.75, 12000.0):
+        assert valeur in source, valeur
+
+
+def test_chiffres_absents_signale_les_inventions_seulement():
+    source = qualite.nombres_du_texte(DOCUMENT)
+    slide = {
+        "layout": "big_stat",
+        "stat": "+42 %",
+        "headline": "Trois leviers pour 2025",  # petit entier et année du document : rien à signaler
+        "body_items": ["Coûts : 1,4 M€", "Adoption : 78 %"],
+        "chart_data": [{"label": "2025", "value": 980, "display_value": "980 k€"}],
+        "speaker_notes": "Nous avons gagné 63 % de marge.",  # inventé
+    }
+    assert qualite.chiffres_absents(slide, source) == ["63 %"]
+    # Un document sans aucun chiffre : tout chiffre de la slide est à vérifier.
+    assert qualite.chiffres_absents({"headline": "Marge de 63 %"}, set()) == ["63 %"]
+    assert qualite.chiffres_absents({"headline": "Marge de 63 %"}, None) == []
+
+
+def test_alertes_structure_densite_et_langue():
+    slide = {
+        "layout": "three_pillars",
+        "headline": "Un titre beaucoup trop long qui dépasse largement les neuf mots",
+        "body_items": ["Un", "Deux"],
+    }
+    alertes = qualite.alertes_slide(slide, set(), "fr")
+    assert any("exactement 3" in a for a in alertes)
+    assert any("Titre long" in a for a in alertes)
+    assert any("3 items" in a for a in qualite.alertes_slide(slide, set(), "en"))
+
+
+# --- Storyboard en trois passes -------------------------------------------------------------------------
+
+PLAN = {
+    "key_message": "Nous avons grandi de 42 % sans dériver sur les coûts.",
+    "audience_action": "Valider le budget 2026.",
+    "slides": [
+        {"act": "situation", "headline": "2025, l'année du décollage", "purpose": "Ouvrir", "evidence": "", "layout": "hero_title"},
+        {"act": "tension", "headline": "Le chiffre d'affaires bondit de 42 %", "purpose": "Preuve", "evidence": "+42 %", "layout": "big_stat"},
+        {"act": "conclusion", "headline": "Validons le budget 2026 aujourd'hui", "purpose": "Action", "evidence": "", "layout": "takeaway"},
+    ],
+}
+
+SLIDES = {
+    "title": "Bilan 2025",
+    "slides": [
+        {"layout": "hero_title", "theme": "dark", "headline": "2025, l'année du décollage", "speaker_notes": "Bonjour."},
+        {"layout": "big_stat", "theme": "light", "headline": "de croissance", "stat": "+42 %", "speaker_notes": "Un bond."},
+        # Graphique sans données : ne doit jamais être rempli de valeurs d'exemple.
+        {"layout": "scale_bars", "theme": "dark", "headline": "Nos trois atouts",
+         "body_items": ["Vitesse : cycles courts", "Clarté : un seul outil", "Coûts : maîtrisés"], "chart_data": [],
+         "speaker_notes": "Trois atouts."},
+        {"layout": "takeaway", "theme": "light", "headline": "Résultats", "body_items": ["Marge : 63 %"],
+         "speaker_notes": "Merci."},
+    ],
+}
+
+RELECTURE = {
+    "corrections": [
+        {"index": 3, "reason": "Titre reformulé en affirmation, chiffre inventé retiré",
+         "slide": {"layout": "takeaway", "headline": "Validons le budget 2026 aujourd'hui",
+                   "body_items": ["Croissance : +42 %"], "speaker_notes": "Je vous propose de valider le budget.",
+                   "image_data": "data:image/png;base64,ignore"}},
+        {"index": 99, "reason": "Index hors limites", "slide": {"headline": "x"}},
+    ]
+}
+
+
+def _brancher_ia(monkeypatch, reponses):
+    """Simule le fournisseur d'IA : `reponses` associe un mot du prompt système à la réponse (dict ou code HTTP)."""
+    connexion = studiodock_ia.Connexion(
+        id="c", name="TestIA", provider="openai", api_base="https://example.invalid/v1", api_key="cle",
+        ca_bundle="", models=("m",),
+    )
+    monkeypatch.setattr(studiodock_ia, "pour_app", lambda app_id: studiodock_ia.Choix(connexion=connexion, model="m"))
+    appels: list[tuple[str, str]] = []
+
+    class Reponse:
+        def __init__(self, statut, contenu):
+            self.status_code = statut
+            self._contenu = contenu
+
+        def json(self):
+            return {"choices": [{"message": {"content": json.dumps(self._contenu)}}]}
+
+    class Client:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            systeme, utilisateur = json["messages"][0]["content"], json["messages"][1]["content"]
+            for cle, reponse in reponses.items():
+                if cle in systeme:
+                    appels.append((cle, utilisateur))
+                    if isinstance(reponse, int):
+                        return Reponse(reponse, {})
+                    return Reponse(200, reponse)
+            raise AssertionError("prompt inattendu")
+
+    monkeypatch.setattr(backend_main.httpx, "Client", Client)
+    return appels
+
+
+def test_storyboard_plan_slides_et_relecture(monkeypatch):
+    appels = _brancher_ia(monkeypatch, {"scénariste": PLAN, "directeur artistique et éditeur": RELECTURE,
+                                        "directeur de création": SLIDES})
+    r = client.post("/api/storyboard", json={"markdown": DOCUMENT, "include_appendix": False})
+    assert r.status_code == 200, r.text
+    board = r.json()
+
+    assert [cle for cle, _ in appels] == ["scénariste", "directeur de création", "directeur artistique et éditeur"]
+    # Le plan guide la passe 2.
+    assert "PLAN NARRATIF VALIDÉ" in appels[1][1] and "Le chiffre d'affaires bondit de 42 %" in appels[1][1]
+    # La relecture reçoit les faits chiffrés et les problèmes détectés (le 63 % inventé).
+    assert "1 234,5 k€" in appels[2][1] and "63 %" in appels[2][1]
+
+    assert board["key_message"] == PLAN["key_message"]
+    assert board["audience_action"] == "Valider le budget 2026."
+    assert board["review"] == ["Slide 4 : Titre reformulé en affirmation, chiffre inventé retiré"]
+
+    slides = board["slides"]
+    # Graphique sans données → layout textuel qui garde le contenu.
+    assert slides[2]["layout"] == "three_pillars"
+    assert slides[3]["headline"] == "Validons le budget 2026 aujourd'hui"
+    assert slides[3]["image_data"] is None  # la relecture ne touche pas aux images
+    assert all(s["alerts"] == [] for s in slides), [s["alerts"] for s in slides]
+
+
+def test_storyboard_alerte_sans_relecture_et_plan_illisible(monkeypatch):
+    appels = _brancher_ia(monkeypatch, {"scénariste": {"rien": True}, "directeur artistique et éditeur": 500,
+                                        "directeur de création": SLIDES})
+    r = client.post("/api/storyboard", json={"markdown": DOCUMENT, "include_appendix": False})
+    assert r.status_code == 200, r.text
+    board = r.json()
+    assert "PLAN NARRATIF" not in appels[1][1]
+    assert board["key_message"] == "" and board["review"] == []
+    assert any("63 %" in a for a in board["slides"][3]["alerts"])
+
+
+def test_storyboard_fournisseur_trop_lent_des_le_plan(monkeypatch):
+    def lent(*a, **k):
+        raise backend_main.httpx.TimeoutException("lent")
+
+    _brancher_ia(monkeypatch, {"scénariste": PLAN})
+    monkeypatch.setattr(backend_main.httpx.Client, "post", lambda self, *a, **k: lent(), raising=False)
+    r = client.post("/api/storyboard", json={"markdown": DOCUMENT})
+    assert r.status_code == 504
+
+
+def test_normalisation_ne_comble_jamais_un_chiffre():
+    board = backend_main.Storyboard.model_validate({
+        "slides": [
+            {"layout": "big_stat", "headline": "Sans chiffre"},
+            {"layout": "donut_metric", "headline": "Jauge", "stat": "3,4×"},
+            {"layout": "sparkline_trend", "headline": "Courbe", "chart_data": [{"label": "T1", "value": 3}]},
+        ]
+    })
+    slides = backend_main._normaliser_storyboard(board).slides
+    assert [s.layout for s in slides] == ["takeaway", "big_stat", "takeaway"]
+    assert slides[0].stat is None
+
+
+def test_rendu_sans_donnees_n_affiche_aucune_valeur_d_exemple():
+    slides = [
+        {"layout": "big_stat", "theme": "dark", "headline": "Sans chiffre"},
+        {"layout": "scale_bars", "theme": "light", "headline": "Barres vides"},
+        {"layout": "donut_metric", "theme": "dark", "headline": "Jauge vide"},
+        {"layout": "sparkline_trend", "theme": "light", "headline": "Courbe vide"},
+        {"layout": "contrast", "theme": "dark", "headline": "Un seul côté", "body_items": ["Avant : lent"]},
+    ]
+    r = client.post("/api/render", json={"title": "Vide", "slides": slides})
+    assert r.status_code == 200
+    html = r.text
+    for exemple in ("100 %", "Option A", ">Cible<", ">T1<", "75 %", "Approche traditionnelle", "Nouvelle approche"):
+        assert exemple not in html, exemple
+    assert html.count("Données à ajouter") == 3
+
+
+def test_reformulation_recalcule_les_alertes_avec_le_document(monkeypatch):
+    reformulee = {"layout": "takeaway", "theme": "dark", "headline": "Marge record de 63 %", "body_items": [],
+                  "alerts": ["ancienne alerte"]}
+    appels = _brancher_ia(monkeypatch, {"Anti-PowerPoint.\nOn te fournit UNE seule slide": reformulee})
+    slide = {"layout": "takeaway", "headline": "Résultats", "alerts": ["ancienne alerte"]}
+
+    r = client.post("/api/slide/rewrite", json={"slide": slide, "instruction": "Plus percutant", "source_markdown": DOCUMENT})
+    assert r.status_code == 200, r.text
+    assert r.json()["alerts"] == ["Chiffre à vérifier : « 63 % » n'apparaît pas dans le document."]
+    assert "1 234,5 k€" in appels[0][1] and "ancienne alerte" not in appels[0][1]
+
+    sans_source = client.post("/api/slide/rewrite", json={"slide": slide, "instruction": "Plus percutant"})
+    assert sans_source.json()["alerts"] == []

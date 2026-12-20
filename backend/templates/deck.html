@@ -1477,7 +1477,9 @@
 
           {% elif slide.layout == "big_stat" %}
             {% if slide.kicker %}<div class="kicker" data-morph-role="kicker">{{ slide.kicker }}</div>{% endif %}
-            <div class="stat-figure" data-morph-role="stat" data-stat-target="{{ slide.stat or '100 %' }}">{{ slide.stat or "100 %" }}</div>
+            {% if slide.stat %}
+            <div class="stat-figure" data-morph-role="stat" data-stat-target="{{ slide.stat }}">{{ slide.stat }}</div>
+            {% endif %}
             <h2 class="headline" data-morph-role="headline">{{ slide.headline }}</h2>
             {% if slide.body_items %}
             <div class="stat-notes">
@@ -1491,18 +1493,17 @@
             {% if slide.kicker %}<div class="kicker" data-morph-role="kicker">{{ slide.kicker }}</div>{% endif %}
             <h2 class="headline" data-morph-role="headline">{{ slide.headline }}</h2>
             <div class="contrast-grid spotlight-group">
-              {% set gauche = slide.body_items[0] if slide.body_items|length > 0 else "Avant : Approche traditionnelle" %}
-              {% set droite = slide.body_items[1] if slide.body_items|length > 1 else "Après : Nouvelle approche" %}
-              {% set gauche_parts = gauche.split(":", 1) %}
-              {% set droite_parts = droite.split(":", 1) %}
-              <div class="contrast-card is-before interactive-card">
-                <div class="contrast-label">{{ gauche_parts[0].strip() if gauche_parts|length > 1 else "Avant" }}</div>
-                <p class="contrast-text">{{ gauche_parts[1].strip() if gauche_parts|length > 1 else gauche }}</p>
+              {% for item in slide.body_items[:2] %}
+              {% set parts = item.split(":", 1) %}
+              <div class="contrast-card {{ 'is-before' if loop.first else 'is-after reveal-item' }} interactive-card">
+                {% if parts|length > 1 %}
+                <div class="contrast-label">{{ parts[0].strip() }}</div>
+                <p class="contrast-text">{{ parts[1].strip() }}</p>
+                {% else %}
+                <p class="contrast-text">{{ item }}</p>
+                {% endif %}
               </div>
-              <div class="contrast-card is-after interactive-card reveal-item">
-                <div class="contrast-label">{{ droite_parts[0].strip() if droite_parts|length > 1 else "Après" }}</div>
-                <p class="contrast-text">{{ droite_parts[1].strip() if droite_parts|length > 1 else droite }}</p>
-              </div>
+              {% endfor %}
             </div>
 
           {% elif slide.layout == "three_pillars" %}
@@ -1611,6 +1612,12 @@
           {% elif slide.layout == "scale_bars" %}
             {% if slide.kicker %}<div class="kicker" data-morph-role="kicker">{{ slide.kicker }}</div>{% endif %}
             <h2 class="headline" data-morph-role="headline">{{ slide.headline }}</h2>
+            {% if not slide.scale_bars_rows %}
+            <div class="visual-placeholder chart-empty">
+              <span class="visual-placeholder-badge">{{ "Data needed" if is_en else "Données à ajouter" }}</span>
+              <p class="visual-placeholder-query">{{ "Add the figures from your document in SlideForge." if is_en else "Ajoutez les chiffres de votre document dans SlideForge." }}</p>
+            </div>
+            {% endif %}
             <div class="scale-bars-list spotlight-group">
               {% for row in slide.scale_bars_rows %}
               <div class="scale-bar-row interactive-card{% if row.highlight %} is-highlight{% endif %}">
@@ -1627,6 +1634,14 @@
 
           {% elif slide.layout == "donut_metric" %}
             {% set dg = slide.donut_geom %}
+            {% if not dg %}
+            {% if slide.kicker %}<div class="kicker" data-morph-role="kicker">{{ slide.kicker }}</div>{% endif %}
+            <h2 class="headline" data-morph-role="headline">{{ slide.headline }}</h2>
+            <div class="visual-placeholder chart-empty">
+              <span class="visual-placeholder-badge">{{ "Data needed" if is_en else "Données à ajouter" }}</span>
+              <p class="visual-placeholder-query">{{ "Add the figures from your document in SlideForge." if is_en else "Ajoutez les chiffres de votre document dans SlideForge." }}</p>
+            </div>
+            {% else %}
             <div class="donut-grid">
               <div class="donut-stage">
                 <svg class="donut-svg" viewBox="0 0 320 320" aria-hidden="true">
@@ -1656,11 +1671,18 @@
                 {% endif %}
               </div>
             </div>
+            {% endif %}
 
           {% elif slide.layout == "sparkline_trend" %}
             {% set sg = slide.sparkline_geom %}
             {% if slide.kicker %}<div class="kicker" data-morph-role="kicker">{{ slide.kicker }}</div>{% endif %}
             <h2 class="headline" data-morph-role="headline">{{ slide.headline }}</h2>
+            {% if not sg %}
+            <div class="visual-placeholder chart-empty">
+              <span class="visual-placeholder-badge">{{ "Data needed" if is_en else "Données à ajouter" }}</span>
+              <p class="visual-placeholder-query">{{ "Add the figures from your document in SlideForge." if is_en else "Ajoutez les chiffres de votre document dans SlideForge." }}</p>
+            </div>
+            {% else %}
             <div class="spark-panel">
               <svg class="spark-svg" viewBox="0 0 {{ sg.width }} {{ sg.height }}" role="img" aria-label="{{ slide.headline }}">
                 <line class="spark-grid-line" x1="40" y1="60" x2="{{ sg.width - 40 }}" y2="60" />
@@ -1677,6 +1699,7 @@
                 {% endfor %}
               </svg>
             </div>
+            {% endif %}
 
           {% elif slide.layout == "custom_visual" %}
             {% if slide.kicker %}<div class="kicker" data-morph-role="kicker">{{ slide.kicker }}</div>{% endif %}
