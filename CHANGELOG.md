@@ -2,6 +2,19 @@
 
 ## [Non publié]
 
+### Ajouté
+
+- Le deck exporté réduit tout seul le texte trop long (titres d'abord, puis texte courant) pour qu'il tienne dans
+  la slide, au lieu de le couper.
+- Polices intégrées au deck (Inter, Roboto Mono, Source Serif 4, Space Grotesk ; licence OFL) : même rendu sur
+  tous les ordinateurs, même hors ligne. Titres en Source Serif 4 pour le style Éditorial, en Space Grotesk pour
+  Cyber.
+
+### Modifié
+
+- Rythme sombre / clair par actes (situation, tension, résolution, conclusion) au lieu d'une alternance forcée à
+  chaque slide ; une série de plus de 3 slides du même thème est cassée ; annexes Q&A en clair.
+
 ### Modifié
 
 - `studiodock_ia` n'est plus copié dans l'app : il vient du paquet partagé `studiodock-contrat` (Studio Dock).

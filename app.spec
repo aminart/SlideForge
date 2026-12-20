@@ -38,6 +38,7 @@ a = Analysis(
     datas=[
         (os.path.join(SPECPATH, "frontend", "dist"), "interface"),
         (os.path.join(SPECPATH, "backend", "templates"), "templates"),
+        (os.path.join(SPECPATH, "backend", "fonts"), "fonts"),
         (os.path.join(SPECPATH, "VERSION"), "."),
     ],
     hiddenimports=collect_submodules("uvicorn"),

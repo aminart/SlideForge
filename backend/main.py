@@ -25,6 +25,7 @@ from markitdown import MarkItDown
 from PIL import Image
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+import polices
 import studiodock_ia
 from app_info import APP_ID, APP_NAME, VERSION, dossier_interface
 
@@ -142,6 +143,9 @@ LAYOUTS_ORDRE: tuple[SlideLayout, ...] = (
     "custom_visual",
 )
 LAYOUTS_VALIDES = set(LAYOUTS_ORDRE)
+ACTES = ("situation", "tension", "resolution", "conclusion")
+# Au-delà de 3 slides du même thème à la suite, la suivante bascule pour relancer l'attention.
+SERIE_THEME_MAX = 3
 
 
 def _nettoyer_svg(brut: str, assurer_viewbox: bool = False) -> str | None:
@@ -248,6 +252,14 @@ class Slide(BaseModel):
     target_percent: float | None = Field(default=None, ge=0.0, le=100.0)
     is_appendix: bool = False
     speaker_notes: str = ""
+    # Acte de l'histoire (situation, tension, resolution, conclusion) : il règle le rythme sombre / clair.
+    act: str = ""
+
+    @field_validator("act", mode="before")
+    @classmethod
+    def _valider_acte(cls, v: Any) -> str:
+        texte = str(v or "").strip().lower()
+        return texte if texte in ACTES else ""
 
     @field_validator("layout", mode="before")
     @classmethod
@@ -590,7 +602,7 @@ RÈGLES STRICTES "ANTI-POWERPOINT" :
    - `headline` : 3 à 9 mots maximum, percutants, verbe d'action ou formule choc.
    - `body_items` : ultra-courts (2 à 7 mots par entrée), pas de phrases longues.
    - Tout le discours explicatif, le contexte, les nuances et les transitions vont EXCLUSIVEMENT dans `speaker_notes` (2 à 4 phrases naturelles prêtes à être dites à l'oral).
-3. Alternance stricte des thèmes `dark` et `light` d'une slide à la suivante (ex: slide 1 dark, slide 2 light, slide 3 dark, etc.).
+3. Rythme par actes, pas d'alternance mécanique : range chaque slide principale dans un acte (`act` = `situation`, `tension`, `resolution` ou `conclusion`, dans cet ordre). Toutes les slides d'un acte partagent le même `theme` et le thème change (`dark` ↔ `light`) à chaque nouvel acte, comme un changement de chapitre.
 4. Jamais deux fois le même `layout` à la suite. Varie intelligemment les layouts selon le sens du propos.
 5. Structure narrative :
    - Slide 1 : obligatoirement `hero_title` (titre d'ouverture mémorable).
@@ -623,6 +635,7 @@ Réponds UNIQUEMENT avec un objet JSON valide (sans texte avant ni après, sans 
     {
       "layout": "hero_title | big_stat | contrast | three_pillars | split_visual | full_bleed_image | timeline | quote | takeaway | scale_bars | donut_metric | sparkline_trend | custom_visual",
       "theme": "dark | light",
+      "act": "situation | tension | resolution | conclusion",
       "kicker": "Repère court",
       "headline": "Titre percutant",
       "body_items": ["Point court"],
@@ -676,7 +689,8 @@ def _extraire_json(texte: str) -> dict[str, Any]:
 
 
 def _normaliser_storyboard(storyboard: Storyboard) -> Storyboard:
-    """Garantit l'ordre (slides principales puis annexes Q&A), l'alternance dark/light et l'absence de doublon de layout."""
+    """Garantit l'ordre (slides principales puis annexes Q&A), le rythme sombre / clair et l'absence de doublon de
+    layout."""
     principales = [s for s in storyboard.slides if not s.is_appendix]
     annexes = [s for s in storyboard.slides if s.is_appendix]
     if not principales:
@@ -694,15 +708,10 @@ def _normaliser_storyboard(storyboard: Storyboard) -> Storyboard:
     )
 
     precedent_layout: SlideLayout | None = None
-    precedent_theme: SlideTheme | None = None
     normalisees: list[Slide] = []
 
     for index, slide in enumerate(slides):
         layout = slide.layout
-        theme = slide.theme
-
-        if precedent_theme is not None and theme == precedent_theme:
-            theme = "light" if precedent_theme == "dark" else "dark"
 
         if precedent_layout is not None and layout == precedent_layout:
             suivant_layout = slides[index + 1].layout if index + 1 < len(slides) else None
@@ -719,15 +728,49 @@ def _normaliser_storyboard(storyboard: Storyboard) -> Storyboard:
         if layout == "big_stat" and not stat:
             stat = "100 %"
 
-        mise_a_jour = slide.model_copy(
-            update={"layout": layout, "theme": theme, "image_query": image_query, "stat": stat}
-        )
+        mise_a_jour = slide.model_copy(update={"layout": layout, "image_query": image_query, "stat": stat})
         normalisees.append(mise_a_jour)
         precedent_layout = layout
-        precedent_theme = theme
 
+    normalisees = _rythmer_themes(normalisees)
     titre = storyboard.title or (normalisees[0].headline if normalisees else "Présentation SlideForge")
     return Storyboard(title=titre, subtitle=storyboard.subtitle, slides=normalisees)
+
+
+def _rythmer_themes(slides: list[Slide]) -> list[Slide]:
+    """Rythme sombre / clair par actes : le thème change à chaque nouvel acte et reste le même à l'intérieur, comme
+    un chapitre. Sans actes, le choix de l'IA est gardé. Dans les deux cas, une série de plus de SERIE_THEME_MAX
+    slides du même thème est cassée, et les annexes Q&A passent en clair."""
+    principales = [s for s in slides if not s.is_appendix]
+    avec_acte = sum(1 for s in principales if s.act)
+    par_actes = bool(principales) and avec_acte * 2 >= len(principales)
+
+    resultat: list[Slide] = []
+    theme_courant: SlideTheme = principales[0].theme if principales else "dark"
+    if par_actes:
+        theme_courant = "dark"
+    acte_courant = ""
+    serie = 0
+    for index, slide in enumerate(principales):
+        if par_actes:
+            acte = slide.act or acte_courant
+            if index > 0 and acte != acte_courant:
+                theme_courant = "light" if theme_courant == "dark" else "dark"
+                serie = 0
+            acte_courant = acte
+            theme = theme_courant
+        else:
+            theme = slide.theme
+        precedent = resultat[-1].theme if resultat else None
+        serie = serie + 1 if theme == precedent else 1
+        if serie > SERIE_THEME_MAX:
+            theme = "light" if theme == "dark" else "dark"
+            serie = 1
+            if par_actes:
+                theme_courant = theme
+        resultat.append(slide.model_copy(update={"theme": theme}))
+    resultat += [s.model_copy(update={"theme": "light"}) for s in slides if s.is_appendix]
+    return resultat
 
 
 PROMPT_REFORMULATION_SLIDE = """Tu es SlideForge, expert en présentations orales Anti-PowerPoint.
@@ -1046,6 +1089,7 @@ def _appeler_ia_reformulation_slide(demande: SlideRewriteRequest) -> Slide:
         update={
             "image_data": demande.slide.image_data,
             "is_appendix": demande.slide.is_appendix,
+            "act": demande.slide.act,
         }
     )
 
@@ -1556,7 +1600,12 @@ def render_deck(demande: RenderRequest) -> HTMLResponse:
         autoescape=select_autoescape(["html", "xml"]),
     )
     gabarit = env.get_template("deck.html")
+    polices_theme = (
+        [custom_theme_ctx.get("font_heading", ""), custom_theme_ctx.get("font_body", "")] if custom_theme_ctx else []
+    )
+    css_polices = polices.css_polices(polices.familles_utiles(demande.style, slides_preparees, polices_theme))
     html = gabarit.render(
+        fonts_css=css_polices,
         title=demande.title or "Présentation SlideForge",
         subtitle=demande.subtitle or "",
         slides=slides_preparees,

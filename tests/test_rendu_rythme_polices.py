@@ -1,0 +1,68 @@
+"""Rythme sombre / clair par actes, polices intégrées et réduction du texte trop long dans le deck exporté."""
+import sys
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+RACINE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RACINE / "backend"))
+
+import main as backend_main  # noqa: E402
+import polices  # noqa: E402
+
+client = TestClient(backend_main.app)
+
+
+def _board(slides):
+    return backend_main.Storyboard.model_validate({"title": "T", "slides": slides})
+
+
+def _themes(slides):
+    return [s.theme for s in backend_main._normaliser_storyboard(_board(slides)).slides]
+
+
+def test_theme_change_a_chaque_acte_et_reste_stable_dedans():
+    actes = ["situation", "situation", "tension", "tension", "tension", "resolution", "resolution", "conclusion"]
+    layouts = ["hero_title", "contrast", "takeaway", "contrast", "takeaway", "contrast", "takeaway", "contrast"]
+    slides = [
+        {"layout": l, "theme": "light", "act": a, "headline": f"Idée {i}", "body_items": ["A : x", "B : y"]}
+        for i, (a, l) in enumerate(zip(actes, layouts))
+    ]
+    slides.append({"layout": "takeaway", "theme": "dark", "headline": "Annexe", "is_appendix": True})
+    assert _themes(slides) == ["dark", "dark", "light", "light", "light", "dark", "dark", "light", "light"]
+
+
+def test_longue_serie_du_meme_theme_cassee():
+    slides = [
+        {"layout": l, "theme": "dark", "headline": f"Idée {i}", "body_items": ["A : x", "B : y"]}
+        for i, l in enumerate(["hero_title", "contrast", "takeaway", "contrast", "takeaway"])
+    ]
+    assert _themes(slides) == ["dark", "dark", "dark", "light", "dark"]
+
+
+def test_acte_inconnu_ignore():
+    slide = backend_main.Slide.model_validate({"layout": "takeaway", "headline": "x", "act": "Prologue"})
+    assert slide.act == ""
+
+
+def test_polices_integrees_selon_le_style_et_les_citations():
+    assert polices.familles_utiles("midnight", [{"layout": "big_stat"}]) == ["Inter", "Roboto Mono"]
+    assert "Source Serif 4" in polices.familles_utiles("midnight", [{"layout": "quote"}])
+    assert polices.familles_utiles("cyber", []) == ["Inter", "Roboto Mono", "Space Grotesk"]
+    assert "Space Grotesk" in polices.familles_utiles("midnight", [], ['"Space Grotesk", sans-serif'])
+
+    slides = [{"layout": "quote", "theme": "dark", "headline": "Une citation", "body_items": ["Auteur"]}]
+    html = client.post("/api/render", json={"title": "Polices", "style": "editorial", "slides": slides}).text
+    assert html.count("@font-face") == 4  # Inter, Roboto Mono, Source Serif 4 droit et italique
+    assert "font-family:'Source Serif 4';font-style:italic" in html
+    assert "data:font/woff2;base64," in html
+    assert "fonts.googleapis" not in html
+
+
+def test_deck_reduit_le_texte_trop_long():
+    html = client.post(
+        "/api/render", json={"title": "Fit", "slides": [{"layout": "takeaway", "theme": "dark", "headline": "x"}]}
+    ).text
+    assert "function ajusterTexteSlide" in html
+    assert "ajusterTousLesTextes();" in html
+    assert ".slide.is-measuring" in html
