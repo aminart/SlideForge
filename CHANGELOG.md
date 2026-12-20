@@ -10,13 +10,11 @@
   tous les ordinateurs, même hors ligne. Titres en Source Serif 4 pour le style Éditorial, en Space Grotesk pour
   Cyber.
 
-### Modifié
+### Sécurité
 
-- Rythme sombre / clair par actes (situation, tension, résolution, conclusion) au lieu d'une alternance forcée à
-  chaque slide ; une série de plus de 3 slides du même thème est cassée ; annexes Q&A en clair.
-- `/api/storyboard` accepte `theme_mode` : `auto` (par actes), ou `dark` / `light` pour un thème dominant, l'autre
-  thème étant réservé aux slides fortes (chiffre clé, citation, jauge, conclusion).
-- Le style « Charte Entreprise » s'appelle désormais « Sobre » (« Minimal » en anglais).
+- Les schémas SVG libres (écrits par l'IA ou collés à la main) sont assainis par liste blanche : analyse XML côté
+  serveur, DOMPurify dans l'interface. Les liens, scripts et ressources externes ne passent plus, même masqués par
+  des entités (ex. `javascript&#58;`), ce que le filtrage par expressions régulières laissait passer.
 
 ### Corrigé
 
@@ -26,9 +24,20 @@
 
 ### Modifié
 
+- Rythme sombre / clair par actes (situation, tension, résolution, conclusion) au lieu d'une alternance forcée à
+  chaque slide ; une série de plus de 3 slides du même thème est cassée ; annexes Q&A en clair.
+- `/api/storyboard` accepte `theme_mode` : `auto` (par actes), ou `dark` / `light` pour un thème dominant, l'autre
+  thème étant réservé aux slides fortes (chiffre clé, citation, jauge, conclusion).
+- Le style « Charte Entreprise » s'appelle désormais « Sobre » (« Minimal » en anglais).
+- Icône définitive de SlideForge (teinte « encre ») : une slide et une étincelle ambre, dans le style de la suite.
+  Remplace l'icône provisoire du modèle (`.svg`, `.ico`, `.icns`, favicon et en-tête).
 - `studiodock_ia` n'est plus copié dans l'app : il vient du paquet partagé `studiodock-contrat` (Studio Dock).
   Workflow « Mises à jour de la suite » : chaque jour, PR automatique si Night Navy ou ce contrat ont une nouvelle
   version (tests passés, sans changement de version).
+- Interface simplifiée : deux écrans au lieu de trois étapes. « Préparer » ne garde que le document, le public
+  et la durée (le reste passe dans « Plus d'options ») ; l'« Atelier » montre les miniatures, la slide en grand et
+  ses seuls réglages. Exporter devient un menu, les thèmes vont dans un panneau « Apparence », « Présenter » ouvre
+  la présentation en plein écran, et les modifications s'enregistrent seules dans l'historique.
 ### Ajouté
 
 - Workflows GitHub : tests à chaque push, fabrication de l'exe, et release automatique à la fusion d'une PR qui
