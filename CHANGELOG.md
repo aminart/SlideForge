@@ -4,6 +4,8 @@
 
 ### Ajouté
 
+- Pendant la génération, l'écran montre l'étape en cours (l'histoire, les slides, la relecture) et la barre avance
+  selon l'étape réelle. Nouveau point d'accès `/api/storyboard/stream` (NDJSON), `/api/storyboard` reste inchangé.
 - Aperçu animé dans le panneau Apparence : la slide précédente puis la slide active, rejouées comme en présentation
   (transition, points un par un, chiffres) à chaque changement de palette, de thème ou de transition.
 - Écran : choix « Sombre et clair » dans « Plus d'options » (par chapitres, ou surtout sombre / surtout clair) ;
