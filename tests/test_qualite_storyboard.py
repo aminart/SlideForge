@@ -1,5 +1,6 @@
 """Storyboard en trois passes (plan narratif, slides, relecture) et garde-fous sur les chiffres."""
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -259,3 +260,18 @@ def test_storyboard_en_direct_renvoie_l_erreur(monkeypatch):
     lignes = _lignes_ndjson(r)
     assert lignes == [{"erreur": lignes[0]["erreur"], "status": 503}]
     assert "Studio Dock" in lignes[0]["erreur"]
+
+def test_deck_sans_visuel_n_affiche_aucun_emplacement_vide():
+    slides = [
+        {"layout": "split_visual", "theme": "dark", "headline": "Texte seul", "body_items": ["Un point"],
+         "image_query": "Photo d'équipe"},
+        {"layout": "full_bleed_image", "theme": "light", "headline": "Moment fort", "image_query": "Coucher de soleil"},
+        {"layout": "custom_visual", "theme": "dark", "headline": "Schéma absent", "body_items": ["Idée"],
+         "image_prompt": "Matrice 2x2"},
+    ]
+    html = client.post("/api/render", json={"title": "Sans visuel", "slides": slides}).text
+    visible = re.sub(r"<script.*?</script>", "", html, flags=re.S)  # les données JSON du deck ne s'affichent pas
+    for trace in ("Visuel suggéré", "Visuel sur mesure", "Photo d'équipe", "Coucher de soleil", "Matrice 2x2"):
+        assert trace not in visible, trace
+    assert "split-grid is-text-only" in html
+    assert 'class="bleed-fallback"' in html
