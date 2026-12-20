@@ -4,6 +4,11 @@
 
 ### Modifié
 
+- Icône définitive de SlideForge (teinte « encre ») : une slide et une étincelle ambre, dans le style de la suite.
+  Remplace l'icône provisoire du modèle (`.svg`, `.ico`, `.icns`, favicon et en-tête).
+
+### Modifié
+
 - `studiodock_ia` n'est plus copié dans l'app : il vient du paquet partagé `studiodock-contrat` (Studio Dock).
   Workflow « Mises à jour de la suite » : chaque jour, PR automatique si Night Navy ou ce contrat ont une nouvelle
   version (tests passés, sans changement de version).
