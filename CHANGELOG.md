@@ -2,6 +2,12 @@
 
 ## [Non publié]
 
+### Corrigé
+
+- L'exe garde l'historique et les thèmes personnalisés d'une session à l'autre : ils sont enregistrés dans le
+  dossier de l'utilisateur (Windows : `%APPDATA%\SlideForge` ; Mac : `~/Library/Application Support/SlideForge`)
+  au lieu du dossier temporaire de l'exe, effacé à sa fermeture.
+
 ### Modifié
 
 - Icône définitive de SlideForge (teinte « encre ») : une slide et une étincelle ambre, dans le style de la suite.
