@@ -28,6 +28,9 @@
 
 ### Corrigé
 
+- Plus d'emplacement « Visuel suggéré » dans le deck : sans image ni schéma, la slide « texte + visuel » devient une
+  slide de texte, la slide plein écran prend un fond aux couleurs du thème, et le schéma sur mesure absent laisse
+  place aux points clés. L'IA privilégie les visuels qu'elle produit elle-même (schémas, graphiques).
 - Deck exporté : dans une fenêtre de moins de 1280 px de large, la slide s'écrasait en bande étroite au lieu
   d'être mise à l'échelle.
 - Plus aucune valeur d'exemple dans un deck : un graphique sans données passe à un layout textuel, et le rendu
