@@ -236,6 +236,80 @@ def test_storyboard_theme_dominant_garde_apres_relecture(monkeypatch):
     assert [s["theme"] for s in r.json()["slides"]] == ["dark", "light", "dark", "light"]
 
 
+# --- Passages, citations et noms (hallucinations sans chiffres) ---
+
+DOCUMENT_SOURCES = """# Bilan du projet Atlas
+
+Selon Marie Dupont, directrice des opérations : « Nous avons divisé par deux le temps de traitement des dossiers. »
+Le projet Atlas a été lancé à Lyon en partenariat avec l'équipe d'Élodie Garnier.
+"""
+
+
+def test_passage_recopie_mot_pour_mot_sans_alerte():
+    from qualite import alertes_sources
+
+    slide = {
+        "layout": "quote",
+        "headline": "Nous avons divisé par deux le temps de traitement",
+        "body_items": ["Marie Dupont, directrice des opérations"],
+        "source_excerpt": "« Nous avons divisé par deux le temps de traitement des dossiers »",
+        "speaker_notes": "Le projet Atlas est né à Lyon, avec l'équipe d'Elodie Garnier.",
+    }
+    assert alertes_sources(slide, DOCUMENT_SOURCES, "fr") == []
+
+
+def test_citation_auteur_et_passage_inventes_sont_signales():
+    from qualite import alertes_sources
+
+    slide = {
+        "layout": "quote",
+        "headline": "L'innovation distingue les leaders des suiveurs",
+        "body_items": ["Steve Jobs"],
+        "source_excerpt": "Il faut innover sans cesse pour rester devant la concurrence",
+        "speaker_notes": "",
+    }
+    alertes = alertes_sources(slide, DOCUMENT_SOURCES, "fr")
+    assert any("Passage source introuvable" in a for a in alertes)
+    assert any("Citation introuvable" in a for a in alertes)
+    assert any("Steve Jobs" in a for a in alertes)
+
+
+def test_citation_traduite_acceptee_si_le_passage_original_est_retrouve():
+    from qualite import alertes_sources
+
+    slide = {
+        "layout": "quote",
+        "headline": "We cut processing time in half",
+        "body_items": ["Marie Dupont"],
+        "source_excerpt": "Nous avons divisé par deux le temps de traitement des dossiers.",
+        "speaker_notes": "",
+    }
+    assert alertes_sources(slide, DOCUMENT_SOURCES, "en") == []
+
+
+def test_nom_propre_absent_du_document_est_signale():
+    from qualite import alertes_sources
+
+    slide = {
+        "layout": "contrast",
+        "kicker": "Atlas",
+        "headline": "Atlas accélère chaque dossier",
+        "body_items": ["Avant : Traitement manuel", "Après : Décision rapide"],
+        "speaker_notes": "Le pilote a été mené à Lyon avec Jean Martin et l'appui de Google.",
+    }
+    alertes = alertes_sources(slide, DOCUMENT_SOURCES, "fr")
+    assert alertes == [
+        "Nom à vérifier : « Jean Martin » n'apparaît pas dans le document.",
+        "Nom à vérifier : « Google » n'apparaît pas dans le document.",
+    ]
+
+
+def test_sans_document_pas_de_controle_des_sources():
+    from qualite import alertes_slide
+
+    slide = {"layout": "quote", "headline": "Une phrase", "body_items": ["Quelqu'un"], "source_excerpt": "x y z"}
+    assert all("introuvable" not in a for a in alertes_slide(slide, None, "fr", None))
+
 def test_deck_sans_visuel_n_affiche_aucun_emplacement_vide():
     slides = [
         {"layout": "split_visual", "theme": "dark", "headline": "Texte seul", "body_items": ["Un point"],
