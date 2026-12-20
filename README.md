@@ -65,7 +65,12 @@ Les tests de `tests/test_contrat.py` vérifient le contrat de Studio Dock : ils 
 | `backend/templates/memo.html` | Gabarit du mémo oral. |
 | `backend/app_info.py` | Identité de l'app (identifiant `slideforge`, port 8110). |
 | `backend/launcher.py` | Point d'entrée de l'exe : contrat de Studio Dock. À ne pas modifier. |
-| `frontend/src/App.tsx` | Interface : écrans Préparer et Atelier, historique, export. |
+| `frontend/src/App.tsx` | Coquille de l'app : en-tête, navigation entre Atelier, Historique et À propos. |
+| `frontend/src/atelier/useAtelier.tsx` | État et actions de l'atelier : génération, édition, annuler / rétablir, export, historique. |
+| `frontend/src/atelier/EcranPreparer.tsx`, `EcranAtelier.tsx` | Les deux écrans, qui reçoivent l'état de `useAtelier`. |
+| `frontend/src/atelier/` (autres) | Éditeurs (schéma, données, SVG, reformulation), thèmes personnalisés, petits composants. |
+| `frontend/src/pages/` | Historique et À propos. |
+| `frontend/src/types.ts`, `outils.ts`, `BarreChargement.tsx` | Types partagés, constantes et utilitaires, barre de génération. |
 | `frontend/src/SlideCanvas.tsx` | Slide 16:9 modifiable de l'Atelier. |
 | `frontend/src/i18n.ts` | Textes en français et en anglais. |
 | `icone/` | Icône de l'app (SVG, `.ico`, `.icns`). |

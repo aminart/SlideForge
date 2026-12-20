@@ -47,6 +47,8 @@
 
 ### Modifié
 
+- Code : `App.tsx` (plus de 4 000 lignes) découpé en modules : `atelier/useAtelier` (état et actions), un fichier par
+  écran (Préparer, Atelier), les éditeurs, les thèmes, l'historique, l'à-propos. L'interface ne change pas.
 - README propre à SlideForge (ce que fait l'app, développement, organisation du code, publication) au lieu de
   celui du modèle d'app.
 - Rythme sombre / clair par actes (situation, tension, résolution, conclusion) au lieu d'une alternance forcée à

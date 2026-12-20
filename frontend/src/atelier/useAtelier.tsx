@@ -1,0 +1,1411 @@
+import React from "react";
+import {
+  MIME_SLIDE_DND,
+  genererUid,
+  attacherUids,
+  nettoyerSlidesPourApi,
+  lireCouleurPrimaireNightNavy,
+  AUDIENCES,
+  DUREES,
+  STYLES_DECK,
+  TRANSITIONS_DECK,
+  creerThemeParDefaut,
+  MODELES_SVG_CUSTOM,
+  estimerSecondesSlide,
+  slugifier,
+  telechargerFichier,
+  imprimerHtmlEnPdf,
+  extraireStatAutomatique,
+} from "../outils";
+import {
+  SlideCanvas,
+  type CustomTheme,
+  type DeckStyle,
+  type DeckTransition,
+  type Slide,
+  type SlideLayout,
+  type SlideTheme,
+} from "../SlideCanvas";
+import {
+  type Etape,
+  type AudiencePreset,
+  type DurationMinutes,
+  type SlideUI,
+  type StoryboardUI,
+  type ThemeMode,
+  type EtatIA,
+  type ImageExtrait,
+  type ExtractionInfo,
+  type ProjetSlideForge,
+  type HistorySummary,
+  type DemandeOuvertureHistorique,
+} from "../types";
+import { type ModeChargement, type EtapeGeneration, lireGenerationEnDirect } from "../BarreChargement";
+import { useLang } from "../i18n";
+
+export interface AtelierProps {
+  ia: EtatIA | null;
+  historiqueActifId: string | null;
+  onHistoriqueActifChange: (id: string | null) => void;
+  onHistoriqueModifie: () => void;
+  demandeOuverture: DemandeOuvertureHistorique | null;
+}
+
+export function useAtelier(props: AtelierProps) {
+  const { ia, historiqueActifId, onHistoriqueActifChange, onHistoriqueModifie, demandeOuverture } = props;
+  const { lang, t } = useLang();
+  const [etape, setEtape] = React.useState<Etape>(1);
+
+  // Étape 1 : document, ciblage audience & durée
+  const [markdown, setMarkdown] = React.useState("");
+  const [extractionInfo, setExtractionInfo] = React.useState<ExtractionInfo | null>(null);
+  const [galerieImages, setGalerieImages] = React.useState<ImageExtrait[]>([]);
+  const [galerieOuverte, setGalerieOuverte] = React.useState(false);
+  const [texteSourceVisible, setTexteSourceVisible] = React.useState(false);
+  const [optionsOuvertes, setOptionsOuvertes] = React.useState(false);
+  const [titreSouhaite, setTitreSouhaite] = React.useState("");
+  const [audiencePreset, setAudiencePreset] = React.useState<AudiencePreset>("direction");
+  const [publicCible, setPublicCible] = React.useState("");
+  const [durationMinutes, setDurationMinutes] = React.useState<DurationMinutes>(15);
+  const [includeAppendix, setIncludeAppendix] = React.useState<boolean>(true);
+  const [themeMode, setThemeMode] = React.useState<ThemeMode>("auto");
+  const [nbSlides, setNbSlides] = React.useState(11);
+  const [glisserDocument, setGlisserDocument] = React.useState(false);
+
+  // Étape 2 : Vue d'ensemble HTML, historique Undo/Redo, panneaux indexés par _uid stable
+  const [storyboard, setStoryboard] = React.useState<StoryboardUI | null>(null);
+  const [pileUndo, setPileUndo] = React.useState<StoryboardUI[]>([]);
+  const [pileRedo, setPileRedo] = React.useState<StoryboardUI[]>([]);
+  const [modifieNonSauve, setModifieNonSauve] = React.useState(false);
+  const [htmlObsolete, setHtmlObsolete] = React.useState(false);
+
+  const [deckStyle, setDeckStyle] = React.useState<DeckStyle>("midnight");
+  const [customAccent, setCustomAccent] = React.useState<string>(() => lireCouleurPrimaireNightNavy());
+  const [deckTransition, setDeckTransition] = React.useState<DeckTransition>("morph");
+  const [progressiveReveal, setProgressiveReveal] = React.useState<boolean>(true);
+  const [slideActiveUid, setSlideActiveUid] = React.useState<string | null>(null);
+
+  // Thèmes personnalisés locaux (GET / POST / DELETE /api/themes)
+  const [customThemes, setCustomThemes] = React.useState<CustomTheme[]>([]);
+  const [selectedCustomThemeId, setSelectedCustomThemeId] = React.useState<string | null>(null);
+  const [editeurThemeOuvert, setEditeurThemeOuvert] = React.useState(false);
+  const [themeBrouillon, setThemeBrouillon] = React.useState<CustomTheme | null>(null);
+  const [sauvegardeThemeEnCours, setSauvegardeThemeEnCours] = React.useState(false);
+  const [suppressionThemeId, setSuppressionThemeId] = React.useState<string | null>(null);
+
+  const themePersonnaliseActif = React.useMemo<CustomTheme | null>(() => {
+    if (editeurThemeOuvert && themeBrouillon) return themeBrouillon;
+    if (!selectedCustomThemeId) return null;
+    return customThemes.find((t) => t.id === selectedCustomThemeId) ?? null;
+  }, [editeurThemeOuvert, themeBrouillon, selectedCustomThemeId, customThemes]);
+
+  const chargerThemesPersonnalises = React.useCallback(async () => {
+    try {
+      const rep = await fetch("/api/themes");
+      if (!rep.ok) return;
+      const liste = await rep.json();
+      if (Array.isArray(liste)) setCustomThemes(liste);
+    } catch {
+      // Silencieux au montage si le serveur redémarre
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void chargerThemesPersonnalises();
+  }, [chargerThemesPersonnalises]);
+
+  const ouvrirNouveauTheme = () => {
+    setThemeBrouillon({ ...creerThemeParDefaut(), name: t.themes.defaultThemeName });
+    setEditeurThemeOuvert(true);
+    setHtmlObsolete(true);
+  };
+
+  const ouvrirEditionTheme = (theme: CustomTheme) => {
+    setSelectedCustomThemeId(theme.id);
+    setThemeBrouillon({ ...theme });
+    setEditeurThemeOuvert(true);
+    setHtmlObsolete(true);
+  };
+
+  const selectionnerThemePersonnalise = (theme: CustomTheme) => {
+    setSelectedCustomThemeId(theme.id);
+    setEditeurThemeOuvert(false);
+    setThemeBrouillon(null);
+    setHtmlObsolete(true);
+  };
+
+  const selectionnerStyleIntegree = (style: DeckStyle) => {
+    setDeckStyle(style);
+    setSelectedCustomThemeId(null);
+    setEditeurThemeOuvert(false);
+    setThemeBrouillon(null);
+    setHtmlObsolete(true);
+  };
+
+  const sauvegarderThemeBrouillon = async () => {
+    if (!themeBrouillon) return;
+    if (!themeBrouillon.name.trim()) {
+      setErreur(t.themes.errNameRequired);
+      return;
+    }
+    setErreur(null);
+    setSauvegardeThemeEnCours(true);
+    try {
+      const rep = await fetch("/api/themes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(themeBrouillon),
+      });
+      const donnees = await rep.json();
+      if (!rep.ok) {
+        throw new Error(typeof donnees.detail === "string" ? donnees.detail : "Error saving theme.");
+      }
+      const enregistre = donnees as CustomTheme;
+      setCustomThemes((prev) => {
+        const existe = prev.some((item) => item.id === enregistre.id);
+        return existe ? prev.map((item) => (item.id === enregistre.id ? enregistre : item)) : [...prev, enregistre];
+      });
+      setSelectedCustomThemeId(enregistre.id);
+      setThemeBrouillon(enregistre);
+      setEditeurThemeOuvert(false);
+      setHtmlObsolete(true);
+      setToastInfo({ message: t.themes.toastSaved(enregistre.name) });
+    } catch (err) {
+      setErreur(err instanceof Error ? err.message : "Error saving theme.");
+    } finally {
+      setSauvegardeThemeEnCours(false);
+    }
+  };
+
+  const supprimerThemePersonnalise = async (theme: CustomTheme) => {
+    if (!window.confirm(t.themes.confirmDelete(theme.name))) return;
+    setErreur(null);
+    setSuppressionThemeId(theme.id);
+    try {
+      const rep = await fetch(`/api/themes/${encodeURIComponent(theme.id)}`, { method: "DELETE" });
+      if (!rep.ok) {
+        const errJson = await rep.json().catch(() => ({}));
+        throw new Error(typeof errJson.detail === "string" ? errJson.detail : "Error deleting theme.");
+      }
+      setCustomThemes((prev) => prev.filter((item) => item.id !== theme.id));
+      if (selectedCustomThemeId === theme.id) {
+        setSelectedCustomThemeId(null);
+        setHtmlObsolete(true);
+      }
+      if (themeBrouillon?.id === theme.id) {
+        setEditeurThemeOuvert(false);
+        setThemeBrouillon(null);
+        setHtmlObsolete(true);
+      }
+      setToastInfo({ message: t.themes.toastDeleted(theme.name) });
+    } catch (err) {
+      setErreur(err instanceof Error ? err.message : "Error deleting theme.");
+    } finally {
+      setSuppressionThemeId(null);
+    }
+  };
+
+  // Tiroirs & menus de l'Étape 2 (pour désencombrer l'interface)
+  const [apparenceOuverte, setApparenceOuverte] = React.useState(false);
+  const [menuExportOuvert, setMenuExportOuvert] = React.useState(false);
+  const [menuCarteOuvertUid, setMenuCarteOuvertUid] = React.useState<string | null>(null);
+
+  // États par slide indexés par _uid (ne se décalent jamais lors d'un réordonnancement)
+  const [notesOuvertes, setNotesOuvertes] = React.useState<Record<string, boolean>>({});
+  const [diagrammeOuvert, setDiagrammeOuvert] = React.useState<Record<string, boolean>>({});
+  const [donneesOuvertes, setDonneesOuvertes] = React.useState<Record<string, boolean>>({});
+  const [customSvgOuvert, setCustomSvgOuvert] = React.useState<Record<string, boolean>>({});
+  const [debordements, setDebordements] = React.useState<Record<string, boolean>>({});
+
+  // Drag & drop réorganisation de slides
+  const [slideGlisseeUid, setSlideGlisseeUid] = React.useState<string | null>(null);
+  const [slideCibleDropUid, setSlideCibleDropUid] = React.useState<string | null>(null);
+
+  // Reformulation ciblée d'une seule slide
+  const [reformulationOuverteUid, setReformulationOuverteUid] = React.useState<string | null>(null);
+  const [consigneReformulation, setConsigneReformulation] = React.useState("");
+  const [reformulationEnCoursUid, setReformulationEnCoursUid] = React.useState<string | null>(null);
+
+  // Présentation plein écran (HTML autonome rendu par le serveur)
+  const [htmlDeck, setHtmlDeck] = React.useState<string>("");
+  const [presentationOuverte, setPresentationOuverte] = React.useState(false);
+  const pleinEcranDemandeRef = React.useRef(false);
+
+  // États réseau, annulation (AbortController) & feedback/Undo toast
+  const [extractionEnCours, setExtractionEnCours] = React.useState(false);
+  const [storyboardEnCours, setStoryboardEnCours] = React.useState(false);
+  const [etapeGeneration, setEtapeGeneration] = React.useState<EtapeGeneration | null>(null);
+  const [renduEnCours, setRenduEnCours] = React.useState(false);
+  const [erreur, setErreur] = React.useState<string | null>(null);
+  const [toastInfo, setToastInfo] = React.useState<{ message: string; peutAnnuler?: boolean } | null>(null);
+
+  const inputDocumentRef = React.useRef<HTMLInputElement | null>(null);
+  const inputProjetRef = React.useRef<HTMLInputElement | null>(null);
+  const abortRef = React.useRef<AbortController | null>(null);
+
+  // Alerte beforeunload si modifications non sauvegardées
+  React.useEffect(() => {
+    if (!modifieNonSauve) return;
+    const prevenir = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", prevenir);
+    return () => window.removeEventListener("beforeunload", prevenir);
+  }, [modifieNonSauve]);
+
+  // Ferme les menus déroulants au clic extérieur ou Échap
+  React.useEffect(() => {
+    if (!menuExportOuvert && !menuCarteOuvertUid) return;
+    const fermer = () => {
+      setMenuExportOuvert(false);
+      setMenuCarteOuvertUid(null);
+    };
+    const surTouche = (e: KeyboardEvent) => {
+      if (e.key === "Escape") fermer();
+    };
+    window.addEventListener("click", fermer);
+    window.addEventListener("keydown", surTouche);
+    return () => {
+      window.removeEventListener("click", fermer);
+      window.removeEventListener("keydown", surTouche);
+    };
+  }, [menuExportOuvert, menuCarteOuvertUid]);
+
+  // Commit d'une mutation storyboard avec historique Undo/Redo (15 niveaux)
+  const appliquerMutation = React.useCallback(
+    (producteur: (courant: StoryboardUI) => StoryboardUI, avecHistorique = true) => {
+      setStoryboard((courant) => {
+        if (!courant) return courant;
+        const suivant = producteur(courant);
+        if (suivant === courant) return courant;
+        if (avecHistorique) {
+          setPileUndo((pile) => [...pile.slice(-14), courant]);
+          setPileRedo([]);
+        }
+        return suivant;
+      });
+      setModifieNonSauve(true);
+      setHtmlObsolete(true);
+    },
+    [],
+  );
+
+  const annulerAction = React.useCallback(() => {
+    setPileUndo((pile) => {
+      if (pile.length === 0) return pile;
+      const precedent = pile[pile.length - 1];
+      setStoryboard((actuel) => {
+        if (actuel) setPileRedo((redo) => [...redo.slice(-14), actuel]);
+        return precedent;
+      });
+      setHtmlObsolete(true);
+      setToastInfo({ message: t.messages.undone });
+      return pile.slice(0, -1);
+    });
+  }, [t]);
+
+  const retablirAction = React.useCallback(() => {
+    setPileRedo((pile) => {
+      if (pile.length === 0) return pile;
+      const suivant = pile[pile.length - 1];
+      setStoryboard((actuel) => {
+        if (actuel) setPileUndo((undo) => [...undo.slice(-14), actuel]);
+        return suivant;
+      });
+      setHtmlObsolete(true);
+      setToastInfo({ message: t.messages.redone });
+      return pile.slice(0, -1);
+    });
+  }, [t]);
+
+  // Raccourcis clavier Cmd/Ctrl+Z et Cmd/Ctrl+Shift+Z hors champs texte
+  React.useEffect(() => {
+    if (etape !== 2) return;
+    const surClavier = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      const tag = (e.target as HTMLElement | null)?.tagName || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) retablirAction();
+        else annulerAction();
+      }
+    };
+    window.addEventListener("keydown", surClavier);
+    return () => window.removeEventListener("keydown", surClavier);
+  }, [etape, annulerAction, retablirAction]);
+
+  const annulerRequeteEnCours = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+  };
+
+  const choisirDuree = (duree: DurationMinutes) => {
+    setDurationMinutes(duree);
+    const cfg = DUREES.find((d) => d.value === duree);
+    if (cfg) setNbSlides(cfg.slidesCible);
+  };
+
+  const extraireFichier = async (fichier: File) => {
+    setErreur(null);
+    setToastInfo(null);
+    setExtractionEnCours(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const formData = new FormData();
+      formData.append("file", fichier);
+      const reponse = await fetch("/api/extract", { method: "POST", body: formData, signal: controller.signal });
+      const donnees = await reponse.json();
+      if (!reponse.ok) {
+        throw new Error(typeof donnees.detail === "string" ? donnees.detail : "Impossible d'extraire ce document.");
+      }
+      const images: ImageExtrait[] = Array.isArray(donnees.images) ? donnees.images : [];
+      setMarkdown(donnees.markdown);
+      setGalerieImages(images);
+      setGalerieOuverte(false);
+      setExtractionInfo({
+        filename: donnees.filename,
+        words: donnees.words,
+        characters: donnees.characters,
+        imagesCount: images.length,
+      });
+      if (!titreSouhaite) {
+        const nomSansExt = String(donnees.filename).replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+        setTitreSouhaite(nomSansExt);
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setToastInfo({ message: t.messages.extractCancelled });
+      } else {
+        setErreur(err instanceof Error ? err.message : "Document extraction failed.");
+      }
+    } finally {
+      abortRef.current = null;
+      setExtractionEnCours(false);
+    }
+  };
+
+  const genererSlides = async () => {
+    if (!markdown.trim()) return;
+    if (modifieNonSauve && storyboard && !window.confirm(t.messages.confirmReplaceDeck)) {
+      return;
+    }
+    setErreur(null);
+    setToastInfo(null);
+    setStoryboardEnCours(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      setEtapeGeneration(null);
+      const reponse = await fetch("/api/storyboard/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          markdown,
+          title: titreSouhaite.trim() || null,
+          audience_preset: audiencePreset,
+          audience: publicCible.trim() || null,
+          duration_minutes: durationMinutes,
+          slide_count: nbSlides,
+          include_appendix: includeAppendix,
+          theme_mode: themeMode,
+          language: lang,
+        }),
+      });
+      const donnees = await lireGenerationEnDirect(reponse, setEtapeGeneration);
+      const board: StoryboardUI = {
+        ...attacherUids(donnees),
+        key_message: typeof donnees.key_message === "string" ? donnees.key_message : "",
+        audience_action: typeof donnees.audience_action === "string" ? donnees.audience_action : "",
+      };
+      const corrections = Array.isArray(donnees.review) ? donnees.review.length : 0;
+      ignorerAutoSauvegardeRef.current = true;
+      setStoryboard(board);
+      setPileUndo([]);
+      setPileRedo([]);
+      setSlideActiveUid(board.slides[0]?._uid ?? null);
+      setNotesOuvertes({});
+      setDiagrammeOuvert({});
+      setDonneesOuvertes({});
+      setCustomSvgOuvert({});
+      setDebordements({});
+      setReformulationOuverteUid(null);
+      setHtmlDeck("");
+      setHtmlObsolete(true);
+      setModifieNonSauve(true);
+      setEtape(2);
+      if (corrections > 0) setToastInfo({ message: t.messages.reviewDone(corrections) });
+      void sauvegarderDansHistorique(board, { forcerNouveau: true });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setToastInfo({ message: t.messages.generateCancelled });
+      } else {
+        setErreur(err instanceof Error ? err.message : "Could not generate slides.");
+      }
+    } finally {
+      abortRef.current = null;
+      setStoryboardEnCours(false);
+      setEtapeGeneration(null);
+    }
+  };
+
+  const reformulerSlide = async (uid: string, instructionLibre?: string) => {
+    if (!storyboard) return;
+    const index = storyboard.slides.findIndex((s) => s._uid === uid);
+    if (index === -1) return;
+    const consigne = (instructionLibre ?? consigneReformulation).trim();
+    if (!consigne) {
+      setErreur(t.messages.rewriteEmpty);
+      return;
+    }
+    setErreur(null);
+    setToastInfo(null);
+    setReformulationEnCoursUid(uid);
+    try {
+      const { _uid, ...slidePropre } = storyboard.slides[index];
+      void _uid;
+      const reponse = await fetch("/api/slide/rewrite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slide: slidePropre,
+          instruction: consigne,
+          deck_title: storyboard.title,
+          audience_preset: audiencePreset,
+          audience: publicCible.trim() || null,
+          duration_minutes: durationMinutes,
+          language: lang,
+          source_markdown: markdown,
+        }),
+      });
+      const donnees = await reponse.json();
+      if (!reponse.ok) {
+        throw new Error(typeof donnees.detail === "string" ? donnees.detail : "Could not rewrite slide.");
+      }
+      modifierSlideParUid(uid, donnees, true);
+      setConsigneReformulation("");
+      setReformulationOuverteUid(null);
+      setToastInfo({ message: t.messages.slideRewritten(index + 1), peutAnnuler: true });
+    } catch (err) {
+      setErreur(err instanceof Error ? err.message : "Could not rewrite slide.");
+    } finally {
+      setReformulationEnCoursUid(null);
+    }
+  };
+
+  const sauvegarderDansHistorique = React.useCallback(
+    async (
+      board: StoryboardUI,
+      options?: { forcerNouveau?: boolean; afficherToast?: boolean },
+    ) => {
+      if (!board || board.slides.length === 0) return false;
+      try {
+        const rep = await fetch("/api/history", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: options?.forcerNouveau ? "" : (historiqueActifId ?? ""),
+            title: board.title || t.messages.defaultPresentationTitle,
+            subtitle: board.subtitle || "",
+            slides: nettoyerSlidesPourApi(board.slides),
+            style: deckStyle,
+            custom_accent: !themePersonnaliseActif && deckStyle === "corporate" ? customAccent : null,
+            custom_theme_id: selectedCustomThemeId,
+            custom_theme: themePersonnaliseActif,
+            transition: deckTransition,
+            progressive_reveal: progressiveReveal,
+            audience_preset: audiencePreset,
+            audience_note: publicCible,
+            duration_minutes: durationMinutes,
+            markdown,
+            gallery: galerieImages,
+            language: lang,
+          }),
+        });
+        if (!rep.ok) return false;
+        const resume = (await rep.json()) as HistorySummary;
+        onHistoriqueActifChange(resume.id);
+        onHistoriqueModifie();
+        if (options?.afficherToast) {
+          setToastInfo({ message: t.history.savedToHistoryToast });
+        }
+        return true;
+      } catch {
+        // Silencieux en arrière-plan pour ne jamais bloquer l'édition
+        return false;
+      }
+    },
+    [
+      historiqueActifId,
+      deckStyle,
+      customAccent,
+      selectedCustomThemeId,
+      themePersonnaliseActif,
+      deckTransition,
+      progressiveReveal,
+      audiencePreset,
+      publicCible,
+      durationMinutes,
+      markdown,
+      galerieImages,
+      lang,
+      onHistoriqueActifChange,
+      onHistoriqueModifie,
+      t,
+    ],
+  );
+
+  const construirePayloadRendu = React.useCallback(
+    (board: StoryboardUI, themeForce?: CustomTheme | null) => {
+      const slidesApi = nettoyerSlidesPourApi(board.slides);
+      const images: Record<string, string> = {};
+      slidesApi.forEach((slide, idx) => {
+        if (slide.image_data) images[String(idx)] = slide.image_data;
+      });
+      const themeActif = themeForce !== undefined ? themeForce : themePersonnaliseActif;
+      return {
+        title: board.title,
+        subtitle: board.subtitle,
+        slides: slidesApi,
+        images,
+        style: deckStyle,
+        transition: deckTransition,
+        progressive_reveal: progressiveReveal,
+        custom_accent: !themeActif && deckStyle === "corporate" ? customAccent : null,
+        custom_theme: themeActif,
+        custom_theme_id: !themeActif && selectedCustomThemeId ? selectedCustomThemeId : null,
+        duration_minutes: durationMinutes,
+        audience_label: t.messages.audiencePrefix(t.audiences[audiencePreset].label),
+        language: lang,
+      };
+    },
+    [
+      audiencePreset,
+      themePersonnaliseActif,
+      deckStyle,
+      deckTransition,
+      progressiveReveal,
+      customAccent,
+      selectedCustomThemeId,
+      durationMinutes,
+      lang,
+      t,
+    ],
+  );
+
+  const rendreHtml = async (
+    board: StoryboardUI | null = storyboard,
+    options?: { telechargerDirect?: boolean; exporterPdf?: boolean; presenter?: boolean },
+  ) => {
+    if (!board || board.slides.length === 0) return;
+    setErreur(null);
+    setToastInfo(null);
+    setRenduEnCours(true);
+    try {
+      const reponse = await fetch("/api/render", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(construirePayloadRendu(board)),
+      });
+      if (!reponse.ok) {
+        let message = "Impossible de générer le fichier HTML.";
+        try {
+          const errJson = await reponse.json();
+          if (typeof errJson.detail === "string") message = errJson.detail;
+        } catch {
+          // réponse non-JSON
+        }
+        throw new Error(message);
+      }
+      const html = await reponse.text();
+      setHtmlDeck(html);
+      setHtmlObsolete(false);
+      void sauvegarderDansHistorique(board);
+      if (options?.exporterPdf) {
+        imprimerHtmlEnPdf(html);
+      } else if (options?.telechargerDirect) {
+        telechargerFichier(html, `${slugifier(board.title)}.html`, "text/html;charset=utf-8");
+        setToastInfo({ message: t.messages.htmlDownloaded });
+      }
+    } catch (err) {
+      if (options?.presenter) fermerPresentation();
+      setErreur(err instanceof Error ? err.message : "Erreur lors du rendu HTML.");
+    } finally {
+      setRenduEnCours(false);
+    }
+  };
+
+  const exporterMemoOral = async (board: StoryboardUI | null = storyboard) => {
+    if (!board || board.slides.length === 0) return;
+    setErreur(null);
+    setToastInfo(null);
+    setRenduEnCours(true);
+    try {
+      const reponse = await fetch("/api/render/memo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(construirePayloadRendu(board)),
+      });
+      if (!reponse.ok) throw new Error("Impossible de générer la fiche mémo oral.");
+      const htmlMemo = await reponse.text();
+      void sauvegarderDansHistorique(board);
+      const blob = new Blob([htmlMemo], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const onglet = window.open(url, "_blank", "noopener,noreferrer");
+      if (!onglet) {
+        telechargerFichier(htmlMemo, `${slugifier(board.title)}-memo-oral.html`, "text/html;charset=utf-8");
+        setToastInfo({ message: t.messages.memoDownloaded });
+      }
+    } catch (err) {
+      setErreur(err instanceof Error ? err.message : "Erreur lors de l'export du mémo oral.");
+    } finally {
+      setRenduEnCours(false);
+    }
+  };
+
+  const sauvegarderProjetJson = () => {
+    if (!storyboard) return;
+    const projet: ProjetSlideForge = {
+      format: 1,
+      app: "slideforge",
+      saved_at: new Date().toISOString(),
+      storyboard: {
+        title: storyboard.title,
+        subtitle: storyboard.subtitle,
+        slides: nettoyerSlidesPourApi(storyboard.slides),
+      },
+      style: deckStyle,
+      custom_accent: customAccent,
+      custom_theme_id: selectedCustomThemeId,
+      custom_theme: themePersonnaliseActif,
+      transition: deckTransition,
+      progressive_reveal: progressiveReveal,
+      audience_preset: audiencePreset,
+      audience_note: publicCible,
+      duration_minutes: durationMinutes,
+      markdown,
+      gallery: galerieImages,
+    };
+    telechargerFichier(
+      JSON.stringify(projet, null, 2),
+      `${slugifier(storyboard.title)}.slideforge.json`,
+      "application/json;charset=utf-8",
+    );
+    setModifieNonSauve(false);
+    setToastInfo({ message: t.messages.projectSaved });
+    void sauvegarderDansHistorique(storyboard);
+  };
+
+  const ouvrirProjetJson = async (fichier: File) => {
+    if (modifieNonSauve && storyboard && !window.confirm(t.messages.confirmOpenOther)) {
+      return;
+    }
+    setErreur(null);
+    setToastInfo(null);
+    try {
+      const texte = await fichier.text();
+      const donnees = JSON.parse(texte) as Partial<ProjetSlideForge> & { title?: string; subtitle?: string; slides?: Slide[] };
+      const brutBoard =
+        donnees.storyboard && Array.isArray(donnees.storyboard.slides)
+          ? donnees.storyboard
+          : Array.isArray(donnees.slides)
+            ? { title: donnees.title || t.messages.defaultPresentationTitle, subtitle: donnees.subtitle || "", slides: donnees.slides }
+            : null;
+
+      if (!brutBoard || brutBoard.slides.length === 0) {
+        throw new Error(t.messages.invalidProject);
+      }
+
+      const board = attacherUids(brutBoard);
+      ignorerAutoSauvegardeRef.current = true;
+      setStoryboard(board);
+      setPileUndo([]);
+      setPileRedo([]);
+      if (donnees.style && STYLES_DECK.some((s) => s.value === donnees.style)) setDeckStyle(donnees.style);
+      if (typeof donnees.custom_accent === "string" && /^#[0-9a-fA-F]{6}$/.test(donnees.custom_accent)) {
+        setCustomAccent(donnees.custom_accent);
+      }
+      if (donnees.custom_theme && typeof donnees.custom_theme === "object" && typeof donnees.custom_theme.name === "string") {
+        const ct = donnees.custom_theme;
+        setCustomThemes((prev) => (prev.some((t) => t.id === ct.id) ? prev : ct.id ? [...prev, ct] : prev));
+        setSelectedCustomThemeId(ct.id || null);
+      } else if (typeof donnees.custom_theme_id === "string") {
+        setSelectedCustomThemeId(donnees.custom_theme_id);
+      } else {
+        setSelectedCustomThemeId(null);
+      }
+      if (donnees.transition && TRANSITIONS_DECK.some((t) => t.value === donnees.transition)) {
+        setDeckTransition(donnees.transition);
+      }
+      if (typeof donnees.progressive_reveal === "boolean") setProgressiveReveal(donnees.progressive_reveal);
+      if (donnees.audience_preset && AUDIENCES.some((a) => a.value === donnees.audience_preset)) {
+        setAudiencePreset(donnees.audience_preset);
+      }
+      if (typeof donnees.audience_note === "string") setPublicCible(donnees.audience_note);
+      if (donnees.duration_minutes && DUREES.some((d) => d.value === donnees.duration_minutes)) {
+        setDurationMinutes(donnees.duration_minutes);
+      }
+      if (typeof donnees.markdown === "string") setMarkdown(donnees.markdown);
+      if (Array.isArray(donnees.gallery)) setGalerieImages(donnees.gallery);
+
+      setSlideActiveUid(board.slides[0]?._uid ?? null);
+      setHtmlDeck("");
+      setHtmlObsolete(true);
+      setModifieNonSauve(false);
+      setEtape(2);
+      setToastInfo({ message: t.messages.projectOpened(board.title, board.slides.length) });
+      void sauvegarderDansHistorique(board, { forcerNouveau: true });
+    } catch (err) {
+      setErreur(err instanceof Error ? err.message : t.messages.invalidProject);
+    }
+  };
+
+  const modifierSlideParUid = (uid: string, patch: Partial<Slide>, avecHistorique = false) => {
+    appliquerMutation((courant) => {
+      const misesAJour = courant.slides.map((s) => (s._uid === uid ? { ...s, ...patch } : s));
+      if (patch.is_appendix !== undefined) {
+        const principales = misesAJour.filter((s) => !s.is_appendix);
+        const annexes = misesAJour.filter((s) => s.is_appendix);
+        if (principales.length === 0) {
+          setErreur(t.messages.keepOneMain);
+          return courant;
+        }
+        return { ...courant, slides: [...principales, ...annexes] };
+      }
+      return { ...courant, slides: misesAJour };
+    }, avecHistorique);
+  };
+
+  const changerLayoutSlide = (uid: string, nouveauLayout: SlideLayout) => {
+    if (!storyboard) return;
+    const courante = storyboard.slides.find((s) => s._uid === uid);
+    if (!courante) return;
+    const patch: Partial<Slide> = { layout: nouveauLayout };
+    if (nouveauLayout === "big_stat" && !courante.stat) {
+      patch.stat = extraireStatAutomatique(courante);
+    }
+    if ((nouveauLayout === "split_visual" || nouveauLayout === "full_bleed_image") && !courante.image_query) {
+      patch.image_query = `Visuel illustrant : ${courante.headline}`;
+    }
+    if (nouveauLayout === "donut_metric") {
+      if (courante.target_percent == null) {
+        const brut = extraireStatAutomatique(courante);
+        const num = parseFloat(brut.replace(",", ".").replace(/[^0-9.-]/g, ""));
+        const pct = Number.isFinite(num) ? Math.max(0, Math.min(100, Math.abs(num))) : 75;
+        patch.target_percent = pct;
+        if (!courante.stat) patch.stat = `${Math.round(pct)} %`;
+      }
+      setDonneesOuvertes((prev) => ({ ...prev, [uid]: true }));
+    }
+    if (nouveauLayout === "scale_bars" || nouveauLayout === "sparkline_trend") {
+      if (!courante.chart_data || courante.chart_data.length === 0) {
+        patch.chart_data =
+          nouveauLayout === "scale_bars"
+            ? [
+                { label: "Option A", value: 42, display_value: "42", highlight: false },
+                { label: "Option B", value: 68, display_value: "68", highlight: false },
+                { label: "Cible", value: 95, display_value: "95", highlight: true },
+              ]
+            : [
+                { label: "T1", value: 24, display_value: "24", highlight: false },
+                { label: "T2", value: 38, display_value: "38", highlight: false },
+                { label: "T3", value: 56, display_value: "56", highlight: false },
+                { label: "T4", value: 86, display_value: "86", highlight: true },
+              ];
+      }
+      setDonneesOuvertes((prev) => ({ ...prev, [uid]: true }));
+    }
+    if (nouveauLayout === "custom_visual") {
+      if (!courante.custom_svg) patch.custom_svg = MODELES_SVG_CUSTOM[0].svg;
+      setCustomSvgOuvert((prev) => ({ ...prev, [uid]: true }));
+    }
+    modifierSlideParUid(uid, patch, true);
+  };
+
+  const reordonnerParUid = (sourceUid: string, cibleUid: string) => {
+    if (sourceUid === cibleUid) return;
+    appliquerMutation((courant) => {
+      const srcIdx = courant.slides.findIndex((s) => s._uid === sourceUid);
+      const dstIdx = courant.slides.findIndex((s) => s._uid === cibleUid);
+      if (srcIdx === -1 || dstIdx === -1) return courant;
+      // Ne réordonne qu'au sein du même groupe (principales ou annexes) pour garder la cohérence Q&A
+      if (Boolean(courant.slides[srcIdx].is_appendix) !== Boolean(courant.slides[dstIdx].is_appendix)) {
+        return courant;
+      }
+      const slides = [...courant.slides];
+      const [deplacee] = slides.splice(srcIdx, 1);
+      slides.splice(dstIdx, 0, deplacee);
+      return { ...courant, slides };
+    }, true);
+    setSlideActiveUid(sourceUid);
+  };
+
+  const deplacerParDelta = (uid: string, delta: -1 | 1) => {
+    if (!storyboard) return;
+    const idx = storyboard.slides.findIndex((s) => s._uid === uid);
+    const cibleIdx = idx + delta;
+    if (idx === -1 || cibleIdx < 0 || cibleIdx >= storyboard.slides.length) return;
+    if (Boolean(storyboard.slides[idx].is_appendix) !== Boolean(storyboard.slides[cibleIdx].is_appendix)) return;
+    reordonnerParUid(uid, storyboard.slides[cibleIdx]._uid);
+  };
+
+  const dupliquerSlide = (uid: string) => {
+    const nouveauUid = genererUid();
+    appliquerMutation((courant) => {
+      const idx = courant.slides.findIndex((s) => s._uid === uid);
+      if (idx === -1) return courant;
+      const copie: SlideUI = {
+        ...courant.slides[idx],
+        _uid: nouveauUid,
+        body_items: [...courant.slides[idx].body_items],
+        chart_data: courant.slides[idx].chart_data ? courant.slides[idx].chart_data.map((c) => ({ ...c })) : undefined,
+      };
+      const slides = [...courant.slides];
+      slides.splice(idx + 1, 0, copie);
+      return { ...courant, slides };
+    }, true);
+    setSlideActiveUid(nouveauUid);
+  };
+
+  const supprimerSlide = (uid: string) => {
+    if (!storyboard || storyboard.slides.length <= 1) return;
+    const cible = storyboard.slides.find((s) => s._uid === uid);
+    if (!cible) return;
+    const principalesRestantes = storyboard.slides.filter((s) => !s.is_appendix && s._uid !== uid);
+    if (principalesRestantes.length === 0) {
+      setErreur(t.messages.cantDeleteLastMain);
+      return;
+    }
+    const idx = storyboard.slides.findIndex((s) => s._uid === uid);
+    const prochaine = storyboard.slides[idx + 1] ?? storyboard.slides[idx - 1];
+    appliquerMutation(
+      (courant) => ({ ...courant, slides: courant.slides.filter((s) => s._uid !== uid) }),
+      true,
+    );
+    if (slideActiveUid === uid && prochaine) setSlideActiveUid(prochaine._uid);
+    setToastInfo({
+      message: t.messages.slideDeleted(cible.headline || cible.layout),
+      peutAnnuler: true,
+    });
+  };
+
+  const ajouterSlide = (annexe = false) => {
+    const nouveauUid = genererUid();
+    appliquerMutation((courant) => {
+      const groupe = courant.slides.filter((s) => Boolean(s.is_appendix) === annexe);
+      const derniere = groupe[groupe.length - 1] ?? courant.slides[courant.slides.length - 1];
+      const themeSuivant: SlideTheme = derniere?.theme === "dark" ? "light" : "dark";
+      const layoutSuivant: SlideLayout = annexe
+        ? "split_visual"
+        : derniere?.layout === "split_visual"
+          ? "three_pillars"
+          : "split_visual";
+      const nouvelle: SlideUI = {
+        _uid: nouveauUid,
+        layout: layoutSuivant,
+        theme: themeSuivant,
+        kicker: annexe ? t.messages.newAppendixKicker : t.messages.newSlideKicker,
+        headline: annexe ? t.messages.newAppendixHeadline : t.messages.newSlideHeadline,
+        body_items: layoutSuivant === "three_pillars" ? [...t.messages.newPillarItems] : [...t.messages.newBulletItems],
+        stat: null,
+        image_query: layoutSuivant === "split_visual" ? t.messages.newImageQuery : null,
+        image_data: null,
+        diagram_code: null,
+        is_appendix: annexe,
+        speaker_notes: "",
+      };
+      const principales = courant.slides.filter((s) => !s.is_appendix);
+      const annexes = courant.slides.filter((s) => s.is_appendix);
+      return {
+        ...courant,
+        slides: annexe ? [...principales, ...annexes, nouvelle] : [...principales, nouvelle, ...annexes],
+      };
+    }, true);
+    setSlideActiveUid(nouveauUid);
+  };
+
+  const appliquerImageGalerie = (img: ImageExtrait) => {
+    if (!storyboard || storyboard.slides.length === 0) return;
+    const cible = storyboard.slides.find((s) => s._uid === slideActiveUid) ?? storyboard.slides[0];
+    const gardeLayout = cible.layout === "split_visual" || cible.layout === "full_bleed_image";
+    modifierSlideParUid(
+      cible._uid,
+      {
+        layout: gardeLayout ? cible.layout : "split_visual",
+        image_data: img.data_url,
+        image_query: cible.image_query || img.name,
+      },
+      true,
+    );
+    const num = storyboard.slides.findIndex((s) => s._uid === cible._uid) + 1;
+    setToastInfo({ message: t.messages.imageApplied(img.name, num), peutAnnuler: true });
+  };
+
+  const derniereSeqOuvertureRef = React.useRef<number>(0);
+  React.useEffect(() => {
+    if (!demandeOuverture || demandeOuverture.seq === derniereSeqOuvertureRef.current) return;
+    derniereSeqOuvertureRef.current = demandeOuverture.seq;
+    const { entry, mode } = demandeOuverture;
+    const board = attacherUids({ title: entry.title, subtitle: entry.subtitle, slides: entry.slides });
+
+    ignorerAutoSauvegardeRef.current = true;
+    setStoryboard(board);
+    setPileUndo([]);
+    setPileRedo([]);
+    if (STYLES_DECK.some((s) => s.value === entry.style)) setDeckStyle(entry.style);
+    if (entry.custom_accent && /^#[0-9a-fA-F]{6}$/.test(entry.custom_accent)) {
+      setCustomAccent(entry.custom_accent);
+    }
+    if (entry.custom_theme) {
+      const ct = entry.custom_theme;
+      setCustomThemes((prev) => (prev.some((item) => item.id === ct.id) ? prev : ct.id ? [...prev, ct] : prev));
+      setSelectedCustomThemeId(ct.id || null);
+      setThemeBrouillon(ct.id ? null : ct);
+      setEditeurThemeOuvert(false);
+    } else if (entry.custom_theme_id) {
+      setSelectedCustomThemeId(entry.custom_theme_id);
+      setThemeBrouillon(null);
+      setEditeurThemeOuvert(false);
+    } else {
+      setSelectedCustomThemeId(null);
+      setThemeBrouillon(null);
+      setEditeurThemeOuvert(false);
+    }
+    if (TRANSITIONS_DECK.some((tr) => tr.value === entry.transition)) setDeckTransition(entry.transition);
+    setProgressiveReveal(entry.progressive_reveal);
+    if (entry.audience_preset && AUDIENCES.some((a) => a.value === entry.audience_preset)) {
+      setAudiencePreset(entry.audience_preset);
+    }
+    setPublicCible(entry.audience_note || "");
+    if (entry.duration_minutes && DUREES.some((d) => d.value === entry.duration_minutes)) {
+      setDurationMinutes(entry.duration_minutes as DurationMinutes);
+    }
+    setMarkdown(entry.markdown || "");
+    setGalerieImages(Array.isArray(entry.gallery) ? entry.gallery : []);
+    setSlideActiveUid(board.slides[0]?._uid ?? null);
+    setNotesOuvertes({});
+    setDiagrammeOuvert({});
+    setDonneesOuvertes({});
+    setCustomSvgOuvert({});
+    setDebordements({});
+    setReformulationOuverteUid(null);
+    setHtmlDeck("");
+    setHtmlObsolete(true);
+    setModifieNonSauve(false);
+    setErreur(null);
+    setToastInfo({ message: t.history.reopenedToast(board.title) });
+
+    setEtape(2);
+    if (mode === "presenter") {
+      // Rend directement avec les paramètres de l'entrée chargée
+      setPresentationOuverte(true);
+      void (async () => {
+        setRenduEnCours(true);
+        try {
+          const slidesApi = nettoyerSlidesPourApi(board.slides);
+          const images: Record<string, string> = {};
+          slidesApi.forEach((sl, idx) => {
+            if (sl.image_data) images[String(idx)] = sl.image_data;
+          });
+          const rep = await fetch("/api/render", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: board.title,
+              subtitle: board.subtitle,
+              slides: slidesApi,
+              images,
+              style: entry.style,
+              transition: entry.transition,
+              progressive_reveal: entry.progressive_reveal,
+              custom_accent: !entry.custom_theme && entry.style === "corporate" ? (entry.custom_accent ?? null) : null,
+              custom_theme: entry.custom_theme ?? null,
+              custom_theme_id: !entry.custom_theme && entry.custom_theme_id ? entry.custom_theme_id : null,
+              duration_minutes: entry.duration_minutes ?? 15,
+              audience_label: entry.audience_preset
+                ? t.messages.audiencePrefix(t.audiences[entry.audience_preset].label)
+                : "",
+              language: lang,
+            }),
+          });
+          if (rep.ok) {
+            const html = await rep.text();
+            setHtmlDeck(html);
+            setHtmlObsolete(false);
+          } else {
+            setPresentationOuverte(false);
+          }
+        } catch {
+          setPresentationOuverte(false);
+        } finally {
+          setRenduEnCours(false);
+        }
+      })();
+    }
+  }, [demandeOuverture, lang, t]);
+
+  function fermerPresentation() {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
+    }
+    pleinEcranDemandeRef.current = false;
+    setPresentationOuverte(false);
+  }
+
+  // Chaque écran s'ouvre en haut de page
+  React.useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [etape]);
+
+  const presenter = () => {
+    if (!storyboard) return;
+    // Le plein écran doit être demandé pendant le clic, avant le rendu
+    const racine = document.documentElement;
+    if (racine.requestFullscreen && !document.fullscreenElement) {
+      pleinEcranDemandeRef.current = true;
+      racine.requestFullscreen().catch(() => {
+        pleinEcranDemandeRef.current = false;
+      });
+    }
+    setPresentationOuverte(true);
+    if (!htmlDeck || htmlObsolete) void rendreHtml(storyboard, { presenter: true });
+  };
+
+  // Échap (sortie du plein écran) referme la présentation
+  React.useEffect(() => {
+    const suivre = () => {
+      if (!document.fullscreenElement && pleinEcranDemandeRef.current) {
+        pleinEcranDemandeRef.current = false;
+        setPresentationOuverte(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", suivre);
+    return () => document.removeEventListener("fullscreenchange", suivre);
+  }, []);
+
+  // Enregistrement automatique dans l'historique, quelques secondes après la dernière modification
+  const sauvegarderDansHistoriqueRef = React.useRef(sauvegarderDansHistorique);
+  sauvegarderDansHistoriqueRef.current = sauvegarderDansHistorique;
+  const ignorerAutoSauvegardeRef = React.useRef(true);
+  React.useEffect(() => {
+    if (!storyboard) return;
+    if (ignorerAutoSauvegardeRef.current) {
+      ignorerAutoSauvegardeRef.current = false;
+      return;
+    }
+    const minuteur = window.setTimeout(async () => {
+      if (await sauvegarderDansHistoriqueRef.current(storyboard)) setModifieNonSauve(false);
+    }, 2500);
+    return () => window.clearTimeout(minuteur);
+  }, [storyboard, deckStyle, customAccent, selectedCustomThemeId, deckTransition, progressiveReveal]);
+
+  const slideActiveIdx = React.useMemo(() => {
+    if (!storyboard || storyboard.slides.length === 0) return 0;
+    const found = storyboard.slides.findIndex((s) => s._uid === slideActiveUid);
+    return found === -1 ? 0 : found;
+  }, [storyboard, slideActiveUid]);
+
+  const slideActive = storyboard?.slides[slideActiveIdx] ?? null;
+
+  // Aperçu animé (panneau Apparence) : la slide précédente puis la slide active, rendues comme le vrai deck, pour
+  // voir la transition et l'apparition des points à chaque changement de réglage.
+  const [apercuHtml, setApercuHtml] = React.useState("");
+  const apercuFrameRef = React.useRef<HTMLIFrameElement | null>(null);
+  const rejouerApercu = React.useCallback(() => {
+    apercuFrameRef.current?.contentWindow?.postMessage({ type: "slideforge-apercu" }, "*");
+  }, []);
+  React.useEffect(() => {
+    if (!apparenceOuverte || !storyboard || storyboard.slides.length === 0) return;
+    const idx = slideActiveIdx;
+    const paire =
+      idx > 0
+        ? storyboard.slides.slice(idx - 1, idx + 1)
+        : storyboard.slides.slice(0, Math.min(2, storyboard.slides.length));
+    const mini: StoryboardUI = { ...storyboard, slides: paire.map((sl) => ({ ...sl, is_appendix: false })) };
+    const controleur = new AbortController();
+    const minuteur = window.setTimeout(async () => {
+      try {
+        const rep = await fetch("/api/render", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(construirePayloadRendu(mini)),
+          signal: controleur.signal,
+        });
+        if (rep.ok) setApercuHtml(await rep.text());
+      } catch {
+        // Aperçu facultatif : une erreur ne doit jamais gêner l'édition
+      }
+    }, 400);
+    return () => {
+      window.clearTimeout(minuteur);
+      controleur.abort();
+    };
+  }, [apparenceOuverte, storyboard, slideActiveIdx, construirePayloadRendu]);
+
+  const slidesPrincipales = React.useMemo(
+    () => (storyboard ? storyboard.slides.filter((s) => !s.is_appendix) : []),
+    [storyboard],
+  );
+  const slidesAnnexes = React.useMemo(
+    () => (storyboard ? storyboard.slides.filter((s) => s.is_appendix) : []),
+    [storyboard],
+  );
+
+  const statsRythme = React.useMemo(() => {
+    let secondesTotales = 0;
+    slidesPrincipales.forEach((s) => {
+      secondesTotales += estimerSecondesSlide(s);
+    });
+    const cible = durationMinutes * 60;
+    return {
+      principales: slidesPrincipales.length,
+      annexes: slidesAnnexes.length,
+      secondesTotales,
+      ecartSecondes: secondesTotales - cible,
+    };
+  }, [slidesPrincipales, slidesAnnexes, durationMinutes]);
+
+  const chargementActif: ModeChargement | null = extractionEnCours
+    ? "extraction"
+    : storyboardEnCours
+      ? "storyboard"
+      : renduEnCours
+        ? "rendu"
+        : null;
+
+  const glisserSlideProps = (uid: string) => ({
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => {
+      e.dataTransfer.setData(MIME_SLIDE_DND, uid);
+      e.dataTransfer.effectAllowed = "move";
+      setSlideGlisseeUid(uid);
+    },
+    onDragOver: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes(MIME_SLIDE_DND)) return;
+      e.preventDefault();
+      setSlideCibleDropUid(uid);
+    },
+    onDrop: (e: React.DragEvent) => {
+      const srcUid = e.dataTransfer.getData(MIME_SLIDE_DND);
+      if (!srcUid) return;
+      e.preventDefault();
+      setSlideGlisseeUid(null);
+      setSlideCibleDropUid(null);
+      reordonnerParUid(srcUid, uid);
+    },
+    onDragEnd: () => {
+      setSlideGlisseeUid(null);
+      setSlideCibleDropUid(null);
+    },
+  });
+
+  const renderMiniature = (slide: SlideUI, indexDansGroupe: number) => {
+    const uid = slide._uid;
+    const active = slideActive?._uid === uid;
+    const estCible = slideCibleDropUid === uid && slideGlisseeUid !== null && slideGlisseeUid !== uid;
+    const numero = slide.is_appendix ? `Q${indexDansGroupe + 1}` : String(indexDansGroupe + 1);
+    return (
+      <li key={uid} className="flex w-[148px] flex-none items-start gap-2 lg:w-auto">
+        <span
+          aria-hidden="true"
+          className={`w-6 flex-none pt-1 text-right text-xs font-medium ${active ? "text-accent" : "text-ink-subtle"}`}
+        >
+          {numero}
+        </span>
+        <button
+          type="button"
+          {...glisserSlideProps(uid)}
+          onClick={() => setSlideActiveUid(uid)}
+          aria-current={active ? "true" : undefined}
+          aria-label={t.ui.slideLabel(numero, slide.headline)}
+          title={t.ui.dragHint}
+          className={`block w-full cursor-pointer overflow-hidden rounded-md border-2 p-0 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
+            estCible ? "border-accent bg-accent-soft" : active ? "border-accent" : "border-transparent hover:border-line-strong"
+          }`}
+        >
+          <div className="pointer-events-none">
+            <SlideCanvas
+              slide={slide}
+              deckStyle={deckStyle}
+              customAccent={customAccent}
+              customTheme={themePersonnaliseActif}
+              subtitleFallback={!slide.is_appendix && indexDansGroupe === 0 ? storyboard?.subtitle : ""}
+              editable={false}
+            />
+          </div>
+        </button>
+      </li>
+    );
+  };
+
+
+  return {
+    ia,
+    historiqueActifId,
+    onHistoriqueActifChange,
+    onHistoriqueModifie,
+    demandeOuverture,
+    lang,
+    t,
+    etape,
+    setEtape,
+    markdown,
+    setMarkdown,
+    extractionInfo,
+    setExtractionInfo,
+    galerieImages,
+    setGalerieImages,
+    galerieOuverte,
+    setGalerieOuverte,
+    texteSourceVisible,
+    setTexteSourceVisible,
+    optionsOuvertes,
+    setOptionsOuvertes,
+    titreSouhaite,
+    setTitreSouhaite,
+    audiencePreset,
+    setAudiencePreset,
+    publicCible,
+    setPublicCible,
+    durationMinutes,
+    setDurationMinutes,
+    includeAppendix,
+    setIncludeAppendix,
+    themeMode,
+    setThemeMode,
+    nbSlides,
+    setNbSlides,
+    glisserDocument,
+    setGlisserDocument,
+    storyboard,
+    setStoryboard,
+    pileUndo,
+    setPileUndo,
+    pileRedo,
+    setPileRedo,
+    modifieNonSauve,
+    setModifieNonSauve,
+    htmlObsolete,
+    setHtmlObsolete,
+    deckStyle,
+    setDeckStyle,
+    customAccent,
+    setCustomAccent,
+    deckTransition,
+    setDeckTransition,
+    progressiveReveal,
+    setProgressiveReveal,
+    slideActiveUid,
+    setSlideActiveUid,
+    customThemes,
+    setCustomThemes,
+    selectedCustomThemeId,
+    setSelectedCustomThemeId,
+    editeurThemeOuvert,
+    setEditeurThemeOuvert,
+    themeBrouillon,
+    setThemeBrouillon,
+    sauvegardeThemeEnCours,
+    setSauvegardeThemeEnCours,
+    suppressionThemeId,
+    setSuppressionThemeId,
+    themePersonnaliseActif,
+    chargerThemesPersonnalises,
+    ouvrirNouveauTheme,
+    ouvrirEditionTheme,
+    selectionnerThemePersonnalise,
+    selectionnerStyleIntegree,
+    sauvegarderThemeBrouillon,
+    supprimerThemePersonnalise,
+    apparenceOuverte,
+    setApparenceOuverte,
+    menuExportOuvert,
+    setMenuExportOuvert,
+    menuCarteOuvertUid,
+    setMenuCarteOuvertUid,
+    notesOuvertes,
+    setNotesOuvertes,
+    diagrammeOuvert,
+    setDiagrammeOuvert,
+    donneesOuvertes,
+    setDonneesOuvertes,
+    customSvgOuvert,
+    setCustomSvgOuvert,
+    debordements,
+    setDebordements,
+    slideGlisseeUid,
+    setSlideGlisseeUid,
+    slideCibleDropUid,
+    setSlideCibleDropUid,
+    reformulationOuverteUid,
+    setReformulationOuverteUid,
+    consigneReformulation,
+    setConsigneReformulation,
+    reformulationEnCoursUid,
+    setReformulationEnCoursUid,
+    htmlDeck,
+    setHtmlDeck,
+    presentationOuverte,
+    setPresentationOuverte,
+    pleinEcranDemandeRef,
+    extractionEnCours,
+    setExtractionEnCours,
+    storyboardEnCours,
+    setStoryboardEnCours,
+    etapeGeneration,
+    setEtapeGeneration,
+    renduEnCours,
+    setRenduEnCours,
+    erreur,
+    setErreur,
+    toastInfo,
+    setToastInfo,
+    inputDocumentRef,
+    inputProjetRef,
+    abortRef,
+    appliquerMutation,
+    annulerAction,
+    retablirAction,
+    annulerRequeteEnCours,
+    choisirDuree,
+    extraireFichier,
+    genererSlides,
+    reformulerSlide,
+    sauvegarderDansHistorique,
+    construirePayloadRendu,
+    rendreHtml,
+    exporterMemoOral,
+    sauvegarderProjetJson,
+    ouvrirProjetJson,
+    modifierSlideParUid,
+    changerLayoutSlide,
+    reordonnerParUid,
+    deplacerParDelta,
+    dupliquerSlide,
+    supprimerSlide,
+    ajouterSlide,
+    appliquerImageGalerie,
+    derniereSeqOuvertureRef,
+    fermerPresentation,
+    presenter,
+    sauvegarderDansHistoriqueRef,
+    ignorerAutoSauvegardeRef,
+    slideActiveIdx,
+    slideActive,
+    apercuHtml,
+    setApercuHtml,
+    apercuFrameRef,
+    rejouerApercu,
+    slidesPrincipales,
+    slidesAnnexes,
+    statsRythme,
+    chargementActif,
+    glisserSlideProps,
+    renderMiniature,
+  };
+}
+
+export type Atelier = ReturnType<typeof useAtelier>;
