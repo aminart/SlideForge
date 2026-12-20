@@ -6,6 +6,10 @@
 
 - Pendant la génération, l'écran montre l'étape en cours (l'histoire, les slides, la relecture) et la barre avance
   selon l'étape réelle. Nouveau point d'accès `/api/storyboard/stream` (NDJSON), `/api/storyboard` reste inchangé.
+- Vérification des sources sans chiffres : chaque slide garde le passage du document qui la justifie
+  (`source_excerpt`, affiché dans l'Atelier). Nouvelles alertes : passage introuvable, citation ou auteur absent du
+  document, nom propre (personne, entreprise, lieu) absent du document. L'IA a la consigne de ne rien en inventer et
+  la relecture les corrige en priorité.
 - Aperçu animé dans le panneau Apparence : la slide précédente puis la slide active, rejouées comme en présentation
   (transition, points un par un, chiffres) à chaque changement de palette, de thème ou de transition.
 - Écran : choix « Sombre et clair » dans « Plus d'options » (par chapitres, ou surtout sombre / surtout clair) ;

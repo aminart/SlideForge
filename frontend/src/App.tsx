@@ -2444,6 +2444,13 @@ const AtelierSlideForge: React.FC<{
                   </div>
                 )}
 
+                {slideActive.source_excerpt && (
+                  <figure className="m-0 flex flex-col gap-1 rounded border border-line bg-surface px-4 py-3 text-sm">
+                    <figcaption className="text-[13px] text-ink-subtle">{t.ui.sourceExcerpt}</figcaption>
+                    <blockquote className="m-0 border-l-2 border-accent pl-3 italic text-ink">{slideActive.source_excerpt}</blockquote>
+                  </figure>
+                )}
+
                 {galerieOuverte && galerieImages.length > 0 && (
                   <div className="flex flex-col gap-2">
                     <span className="text-[13px] text-ink-subtle">{t.ui.imagesHelp}</span>
