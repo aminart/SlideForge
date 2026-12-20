@@ -13,6 +13,9 @@
 
 - Plus aucune valeur d'exemple dans un deck : un graphique sans données passe à un layout textuel, et le rendu
   affiche « Données à ajouter » au lieu de barres, courbe, jauge ou « 100 % » inventés.
+- L'exe garde l'historique et les thèmes personnalisés d'une session à l'autre : ils sont enregistrés dans le
+  dossier de l'utilisateur (Windows : `%APPDATA%\SlideForge` ; Mac : `~/Library/Application Support/SlideForge`)
+  au lieu du dossier temporaire de l'exe, effacé à sa fermeture.
 
 ### Modifié
 
