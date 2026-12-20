@@ -4,6 +4,10 @@
 
 ### Ajouté
 
+- Vérification des sources sans chiffres : chaque slide garde le passage du document qui la justifie
+  (`source_excerpt`, affiché dans l'Atelier). Nouvelles alertes : passage introuvable, citation ou auteur absent du
+  document, nom propre (personne, entreprise, lieu) absent du document. L'IA a la consigne de ne rien en inventer et
+  la relecture les corrige en priorité.
 - Écran : choix « Sombre et clair » dans « Plus d'options » (par chapitres, ou surtout sombre / surtout clair) ;
   dans l'Atelier, les points à vérifier de chaque slide (avec « C'est vérifié »), le message central et l'action
   attendue ; un message indique combien de slides la relecture automatique a corrigées. La reformulation envoie le

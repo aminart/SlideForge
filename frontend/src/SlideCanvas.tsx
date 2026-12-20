@@ -81,6 +81,8 @@ export interface Slide {
   act?: string;
   // Points à vérifier signalés par la relecture automatique (chiffre absent du document, slide chargée…)
   alerts?: string[];
+  // Passage du document qui justifie la slide, recopié mot pour mot par l'IA
+  source_excerpt?: string;
 }
 
 interface SlideCanvasProps {

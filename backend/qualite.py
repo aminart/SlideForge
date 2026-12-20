@@ -3,6 +3,8 @@ structure de layout incomplète. Ils servent à la relecture automatique et aux 
 from __future__ import annotations
 
 import re
+import unicodedata
+from functools import lru_cache
 from typing import Any, Iterable
 
 MOTS_MAX_SLIDE = 20
@@ -35,6 +37,10 @@ MESSAGES = {
         "sparkline_trend": "La courbe attend au moins 2 points.",
         "donut_metric": "La jauge attend un pourcentage.",
         "big_stat": "Le chiffre clé est vide.",
+        "passage": "Passage source introuvable dans le document : il a peut-être été reformulé ou inventé.",
+        "citation": "Citation introuvable dans le document : vérifiez qu'elle a bien été dite ou écrite.",
+        "auteur": "Auteur ou source à vérifier : « {nom} » n'apparaît pas dans le document.",
+        "nom": "Nom à vérifier : « {nom} » n'apparaît pas dans le document.",
     },
     "en": {
         "chiffre": "Check this figure: “{valeur}” does not appear in the document.",
@@ -47,6 +53,10 @@ MESSAGES = {
         "sparkline_trend": "The trend line expects at least 2 points.",
         "donut_metric": "The gauge expects a percentage.",
         "big_stat": "The key figure is empty.",
+        "passage": "Source passage not found in the document: it may have been reworded or made up.",
+        "citation": "Quote not found in the document: check that it was really said or written.",
+        "auteur": "Check the author or source: “{nom}” does not appear in the document.",
+        "nom": "Check this name: “{nom}” does not appear in the document.",
     },
 }
 
@@ -194,8 +204,162 @@ def pourcentage_du_stat(stat: Any) -> float | None:
     return valeur if 0.0 <= valeur <= 100.0 else None
 
 
-def alertes_slide(slide: dict[str, Any], source: set[float] | None, langue: str = "fr") -> list[str]:
-    """Alertes lisibles pour une slide : structure, densité, chiffres à vérifier."""
+# --- Vérification des passages, citations et noms (hallucinations sans chiffres) ---
+
+NOMS_MAX_SLIDE = 3
+# Mots qui portent une majuscule sans être des noms propres (mois et jours en anglais, pronoms…).
+_MAJUSCULES_COURANTES = frozenset(
+    "january february march april may june july august september october november december "
+    "monday tuesday wednesday thursday friday saturday sunday "
+    "the and but this that these those our your their its we you they".split()
+)
+
+
+def _replier(texte: str) -> str:
+    """Minuscules, sans accents ni ligatures : « Écoute » et « ecoute » se comparent."""
+    decompose = unicodedata.normalize("NFKD", texte or "")
+    return "".join(c for c in decompose if not unicodedata.combining(c)).lower().replace("œ", "oe").replace("æ", "ae")
+
+
+def mots_normalises(texte: str) -> list[str]:
+    """Les mots d'un texte, repliés, sans ponctuation, guillemets ni balisage Markdown."""
+    return re.findall(r"[^\W_]+", _replier(texte))
+
+
+def _ngrammes(mots: list[str], n: int) -> set[tuple[str, ...]]:
+    return {tuple(mots[i : i + n]) for i in range(len(mots) - n + 1)}
+
+
+class IndexDocument:
+    """Le document source prêt à être interrogé : mots, texte joint et n-grammes (calculés à la demande)."""
+
+    def __init__(self, texte: str) -> None:
+        self.mots = mots_normalises(texte)
+        self.vocabulaire = set(self.mots)
+        self.joint = " " + " ".join(self.mots) + " "
+        self._ngrammes: dict[int, set[tuple[str, ...]]] = {}
+
+    def ngrammes(self, n: int) -> set[tuple[str, ...]]:
+        if n not in self._ngrammes:
+            self._ngrammes[n] = _ngrammes(self.mots, n)
+        return self._ngrammes[n]
+
+    def contient_suite(self, mots: list[str]) -> bool:
+        return bool(mots) and (" " + " ".join(mots) + " ") in self.joint
+
+    def couverture(self, mots: list[str], n: int) -> float:
+        """Part des n-grammes du passage présents dans le document (1.0 = recopié mot pour mot)."""
+        if len(mots) < n:
+            return 1.0 if self.contient_suite(mots) else 0.0
+        grammes = _ngrammes(mots, n)
+        return len(grammes & self.ngrammes(n)) / len(grammes)
+
+
+@lru_cache(maxsize=4)
+def index_document(texte: str) -> IndexDocument:
+    return IndexDocument(texte)
+
+
+def passage_retrouve(passage: str, document: IndexDocument) -> bool:
+    """Un passage court doit figurer tel quel ; un passage long peut avoir de petites coupes (80 % des 5-grammes)."""
+    mots = mots_normalises(passage)
+    if not mots:
+        return True
+    if len(mots) <= 6:
+        return document.contient_suite(mots)
+    return document.couverture(mots, 5) >= 0.8
+
+
+def citation_retrouvee(citation: str, document: IndexDocument) -> bool:
+    """Une citation peut être un peu raccourcie, mais ses mots doivent se suivre comme dans le document."""
+    mots = mots_normalises(citation)
+    if not mots:
+        return True
+    return document.couverture(mots, 3) >= 0.6
+
+
+def _noms_candidats(texte: str) -> list[str]:
+    """Groupes de mots à majuscule hors début de phrase (« Jean Martin ») : des noms propres, le plus souvent."""
+    jetons = re.findall(r"[^\W\d_][\w'’\-]*|[.!?:;«»“”\"()\[\]…•–—,]", texte or "")
+    groupes: list[list[str]] = []
+    courant: list[str] = []
+    debut = True
+
+    def majuscule(mot: str) -> bool:
+        return len(mot) >= 3 and mot[0].isupper() and _replier(mot) not in _MAJUSCULES_COURANTES
+
+    for jeton in jetons:
+        if not re.match(r"[^\W\d_]", jeton):
+            if courant:
+                groupes.append(courant)
+                courant = []
+            if jeton in ".!?:;«“\"(…•–—":
+                debut = True
+            continue
+        mot = re.split(r"['’]", jeton)[-1] if re.match(r"^[ldjmnstcqu]['’]", jeton, re.IGNORECASE) else jeton
+        mot = mot.strip("-")
+        if majuscule(mot) and (not debut or courant):
+            courant.append(mot)
+        elif courant:
+            groupes.append(courant)
+            courant = []
+        debut = False
+    if courant:
+        groupes.append(courant)
+    return [" ".join(g) for g in groupes]
+
+
+def noms_absents(textes: Iterable[str], document: IndexDocument) -> list[str]:
+    absents: list[str] = []
+    for texte in textes:
+        for nom in _noms_candidats(texte):
+            parties = mots_normalises(nom)
+            if parties and not all(p in document.vocabulaire for p in parties) and nom not in absents:
+                absents.append(nom)
+    return absents
+
+
+def alertes_sources(slide: dict[str, Any], document: str | None, langue: str = "fr") -> list[str]:
+    """Passage source, citation, auteur et noms propres introuvables dans le document. Sans document : rien."""
+    if not (document or "").strip():
+        return []
+    index = index_document(document)
+    textes = MESSAGES[langue_courte(langue)]
+    alertes: list[str] = []
+    extrait = (slide.get("source_excerpt") or "").strip()
+    extrait_ok = bool(extrait) and passage_retrouve(extrait, index)
+    if extrait and not extrait_ok:
+        alertes.append(textes["passage"])
+
+    items = [str(i) for i in (slide.get("body_items") or [])]
+    deja: set[str] = set()
+    if slide.get("layout") == "quote":
+        if not extrait_ok and not citation_retrouvee(slide.get("headline") or "", index):
+            alertes.append(textes["citation"])
+        if items:
+            auteur = items[0]
+            premiers = [m for m in re.findall(r"[^\W\d_][\w'’\-]*", auteur) if m[0].isupper() and len(m) >= 3]
+            for nom in premiers:
+                if not all(p in index.vocabulaire for p in mots_normalises(nom)):
+                    alertes.append(textes["auteur"].format(nom=auteur.strip()))
+                    deja.update(premiers)
+                    break
+
+    # En anglais, les titres prennent souvent des majuscules à chaque mot : seules les notes sont lues.
+    if langue_courte(langue) == "en":
+        a_lire = [slide.get("speaker_notes") or ""]
+    else:
+        a_lire = [slide.get("kicker") or "", slide.get("headline") or "", *items, slide.get("speaker_notes") or ""]
+    noms = [n for n in noms_absents(a_lire, index) if n not in deja]
+    for nom in noms[:NOMS_MAX_SLIDE]:
+        alertes.append(textes["nom"].format(nom=nom))
+    return alertes
+
+
+def alertes_slide(
+    slide: dict[str, Any], source: set[float] | None, langue: str = "fr", document: str | None = None
+) -> list[str]:
+    """Alertes lisibles pour une slide : structure, densité, chiffres, passages et noms à vérifier."""
     textes = MESSAGES[langue_courte(langue)]
     alertes = [textes[code] for code in problemes_structure(slide)]
     if not slide.get("is_appendix"):
@@ -208,6 +372,7 @@ def alertes_slide(slide: dict[str, Any], source: set[float] | None, langue: str 
                 alertes.append(textes["titre"].format(n=n_titre))
     for valeur in chiffres_absents(slide, source):
         alertes.append(textes["chiffre"].format(valeur=valeur))
+    alertes += alertes_sources(slide, document, langue)
     return alertes
 
 

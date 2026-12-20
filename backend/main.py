@@ -338,6 +338,14 @@ class Slide(BaseModel):
         return texte if texte in ACTES else ""
     # Alertes de la relecture (chiffre introuvable dans le document, slide chargée…), affichées dans l'atelier.
     alerts: list[str] = Field(default_factory=list)
+    # Passage du document qui justifie la slide, recopié mot pour mot : il sert à vérifier qu'elle n'invente rien.
+    source_excerpt: str = ""
+
+    @field_validator("source_excerpt", mode="before")
+    @classmethod
+    def _normaliser_extrait(cls, v: Any) -> str:
+        texte = re.sub(r"\s+", " ", str(v or "")).strip()
+        return texte[:600]
 
     @field_validator("alerts", mode="before")
     @classmethod
@@ -730,6 +738,8 @@ RÈGLES STRICTES "ANTI-POWERPOINT" :
 8. Exactitude des chiffres (non négociable) :
    - Chaque chiffre affiché (`stat`, `chart_data`, `target_percent`, textes) ou dit dans `speaker_notes` doit figurer dans le document source. N'invente, n'extrapole et n'arrondis jamais un chiffre au point d'en changer le sens.
    - Si le document ne donne pas les données d'un graphique, n'utilise pas `scale_bars`, `sparkline_trend`, `donut_metric` ni `big_stat` pour ce propos : choisis un layout textuel.
+   - Pas de chiffre ne veut pas dire pas de risque : n'invente ni citation, ni auteur, ni nom de personne, d'entreprise, de produit ou de lieu. Une slide `quote` reprend une phrase réellement présente dans le document (raccourcie au besoin, jamais réécrite) et son auteur tel qu'il y est nommé ; sinon, choisis un autre layout.
+   - Pour chaque slide principale (sauf l'ouverture), recopie dans `source_excerpt` le passage du document qui la justifie, MOT POUR MOT et dans la langue du document (40 mots au plus, sans le reformuler ni le traduire). Pour une citation traduite, c'est la phrase originale.
 9. Plan narratif :
    - Si un PLAN NARRATIF est fourni, suis-le slide par slide : même nombre de slides principales, même ordre, même idée par slide. Reprends ses titres-affirmations (tu peux les raccourcir) et ses preuves, et ajoute les slides d'annexe éventuelles après lui.
 
@@ -757,6 +767,7 @@ Réponds UNIQUEMENT avec un objet JSON valide (sans texte avant ni après, sans 
       "custom_svg": "Code SVG autonome <svg viewBox='0 0 800 450'>...</svg> utilisant uniquement var(--accent), var(--muted), currentColor (pour custom_visual), sinon null",
       "image_prompt": "Prompt détaillé d'illustration pour custom_visual si une image est plus pertinente qu'un schéma, sinon null",
       "is_appendix": false,
+      "source_excerpt": "Passage du document recopié mot pour mot qui justifie la slide",
       "speaker_notes": "Ce que l'orateur dit réellement à l'oral sur cette slide."
     }
   ]
@@ -796,6 +807,7 @@ Pour chaque slide principale, vérifie :
 5. 20 mots visibles au plus (kicker + headline + body_items + stat) ; le reste va dans `speaker_notes`.
 6. Aucun chiffre absent des faits du document : corrige-le avec le chiffre exact, ou retire-le et change de layout.
 7. Les `speaker_notes` sont naturelles, prêtes à être dites, et alignées avec la slide.
+8. Aucune citation, aucun auteur, aucun nom de personne, d'entreprise, de produit ou de lieu absent du document. Le `source_excerpt` est un passage recopié mot pour mot du document et il justifie bien la slide : sinon, corrige la slide ou remplace le passage par le bon.
 
 Les problèmes déjà détectés automatiquement te sont signalés : corrige-les en priorité.
 Ne corrige QUE les slides qui en ont besoin et garde la langue de la présentation. Pour chaque correction, renvoie la slide complète (mêmes champs que dans le storyboard) et une raison courte, compréhensible par l'orateur.
@@ -977,7 +989,7 @@ RÈGLES :
   * `scale_bars` / `sparkline_trend` : garde ou mets à jour `chart_data` (liste `{"label", "value", "display_value", "highlight"}`).
   * `donut_metric` : garde ou mets à jour `target_percent` (0-100) et `stat`.
   * `custom_visual` : garde ou mets à jour `custom_svg` (`<svg viewBox="0 0 800 450">...</svg>` utilisant uniquement `var(--accent)`, `var(--muted)`, `currentColor`, sans ressource externe) et/ou `image_prompt`.
-- N'invente aucun chiffre : garde ceux de la slide ou ceux des faits du document s'ils sont fournis.
+- N'invente aucun chiffre : garde ceux de la slide ou ceux des faits du document s'ils sont fournis. N'invente pas non plus de citation, d'auteur ni de nom propre.
 - Mets à jour `speaker_notes` pour que le discours oral soit fluide et parfaitement aligné avec la slide reformulée.
 - Réponds UNIQUEMENT avec l'objet JSON de la slide (sans texte autour, sans balise markdown) :
 {
@@ -1252,7 +1264,7 @@ def _appeler_ia_storyboard(demande: StoryboardRequest) -> Storyboard:
     source = qualite.nombres_du_texte(demande.markdown)
     langue = qualite.langue_courte(demande.language)
     storyboard = _relire_storyboard(storyboard, source, consignes, demande.markdown, langue, demande.theme_mode)
-    return _avec_alertes(storyboard, source, langue)
+    return _avec_alertes(storyboard, source, langue, demande.markdown)
 
 
 def _generer_plan_narratif(consignes: list[str], markdown_source: str) -> dict[str, Any] | None:
@@ -1295,7 +1307,7 @@ def _generer_plan_narratif(consignes: list[str], markdown_source: str) -> dict[s
 CHAMPS_CORRIGEABLES = frozenset(
     {
         "layout", "kicker", "headline", "body_items", "stat", "chart_data", "target_percent",
-        "image_query", "image_prompt", "diagram_code", "speaker_notes",
+        "image_query", "image_prompt", "diagram_code", "speaker_notes", "source_excerpt",
     }
 )
 
@@ -1312,7 +1324,7 @@ def _relire_storyboard(
     échoue, le storyboard de la passe 2 est gardé tel quel."""
     problemes = []
     for index, slide in enumerate(storyboard.slides):
-        for alerte in qualite.alertes_slide(slide.model_dump(), source, langue):
+        for alerte in qualite.alertes_slide(slide.model_dump(), source, langue, markdown):
             problemes.append(f"- Slide {index}: {alerte}")
 
     a_relire = [
@@ -1359,9 +1371,9 @@ def _relire_storyboard(
     return corrige.model_copy(update={"review": revue})
 
 
-def _avec_alertes(storyboard: Storyboard, source: set[float], langue: str) -> Storyboard:
+def _avec_alertes(storyboard: Storyboard, source: set[float], langue: str, markdown: str = "") -> Storyboard:
     slides = [
-        slide.model_copy(update={"alerts": qualite.alertes_slide(slide.model_dump(), source, langue)})
+        slide.model_copy(update={"alerts": qualite.alertes_slide(slide.model_dump(), source, langue, markdown)})
         for slide in storyboard.slides
     ]
     return storyboard.model_copy(update={"slides": slides})
@@ -1408,16 +1420,22 @@ def _appeler_ia_reformulation_slide(demande: SlideRewriteRequest) -> Slide:
             detail=f"Réponse IA invalide lors de la reformulation de la slide ({exc}).",
         ) from exc
 
-    # Préserve l'image Base64 et le statut annexe déjà choisis par l'utilisateur
-    return nouvelle.model_copy(
+    # Préserve l'image Base64, le statut annexe et le passage source déjà connus
+    nouvelle = nouvelle.model_copy(
         update={
             "image_data": demande.slide.image_data,
             "is_appendix": demande.slide.is_appendix,
             "act": demande.slide.act,
+            "source_excerpt": demande.slide.source_excerpt,
+        }
+    )
+    return nouvelle.model_copy(
+        update={
             "alerts": qualite.alertes_slide(
                 nouvelle.model_dump(),
                 qualite.nombres_du_texte(demande.source_markdown) if demande.source_markdown.strip() else None,
                 demande.language,
+                demande.source_markdown,
             ),
         }
     )
