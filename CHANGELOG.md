@@ -4,6 +4,8 @@
 
 ### Ajouté
 
+- Pendant la génération, l'écran montre l'étape en cours (l'histoire, les slides, la relecture) et la barre avance
+  selon l'étape réelle. Nouveau point d'accès `/api/storyboard/stream` (NDJSON), `/api/storyboard` reste inchangé.
 - Vérification des sources sans chiffres : chaque slide garde le passage du document qui la justifie
   (`source_excerpt`, affiché dans l'Atelier). Nouvelles alertes : passage introuvable, citation ou auteur absent du
   document, nom propre (personne, entreprise, lieu) absent du document. L'IA a la consigne de ne rien en inventer et

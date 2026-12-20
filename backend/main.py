@@ -7,19 +7,21 @@ import io
 import json
 import math
 import os
+import queue
 import re
 import sys
+import threading
 import tempfile
 import unicodedata
 import uuid
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Callable, Iterator, Literal
 
 import httpx
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markitdown import MarkItDown
@@ -1175,7 +1177,18 @@ def _appeler_ia_json(
         ) from exc
 
 
-def _appeler_ia_storyboard(demande: StoryboardRequest) -> Storyboard:
+EtapeGeneration = Literal["plan", "slides", "relecture"]
+
+
+def _appeler_ia_storyboard(
+    demande: StoryboardRequest, progression: Callable[[EtapeGeneration], None] | None = None
+) -> Storyboard:
+    """`progression` est appelée au début de chaque passe (plan, slides, relecture) pour l'afficher à l'écran."""
+
+    def signaler(etape: EtapeGeneration) -> None:
+        if progression is not None:
+            progression(etape)
+
     choix_preview = studiodock_ia.pour_app(APP_ID)
     if choix_preview is None:
         raise HTTPException(
@@ -1229,6 +1242,7 @@ def _appeler_ia_storyboard(demande: StoryboardRequest) -> Storyboard:
         consignes.append(f"Précision d'audience / tonalité : {demande.audience.strip()}.")
 
     # Passe 1 : l'histoire avant les slides (message central, arc, un titre-affirmation par slide).
+    signaler("plan")
     plan = _generer_plan_narratif(consignes, markdown_source)
 
     message_utilisateur = "\n".join(consignes)
@@ -1243,6 +1257,7 @@ def _appeler_ia_storyboard(demande: StoryboardRequest) -> Storyboard:
     )
 
     # Passe 2 : les slides.
+    signaler("slides")
     _, brut_json = _appeler_ia_json(PROMPT_SYSTEME_ANTIPPT, message_utilisateur, temperature=0.4)
 
     try:
@@ -1262,6 +1277,7 @@ def _appeler_ia_storyboard(demande: StoryboardRequest) -> Storyboard:
         )
 
     # Passe 3 : relecture par l'IA, guidée par les contrôles automatiques, puis alertes restantes.
+    signaler("relecture")
     source = qualite.nombres_du_texte(demande.markdown)
     langue = qualite.langue_courte(demande.language)
     storyboard = _relire_storyboard(storyboard, source, consignes, demande.markdown, langue, demande.theme_mode)
@@ -1512,6 +1528,35 @@ async def extract_document(file: UploadFile = File(...)) -> dict[str, object]:
 def generer_storyboard(demande: StoryboardRequest) -> Storyboard:
     """Appelle le modèle d'IA configuré dans Studio Dock pour générer un storyboard JSON Anti-PowerPoint."""
     return _appeler_ia_storyboard(demande)
+
+
+@app.post("/api/storyboard/stream")
+def generer_storyboard_en_direct(demande: StoryboardRequest) -> StreamingResponse:
+    """Même génération que /api/storyboard, en NDJSON : une ligne {"etape": …} au début de chaque passe, puis
+    {"storyboard": …} ou {"erreur": …, "status": …}. L'écran peut ainsi montrer où en est l'IA."""
+    evenements: queue.Queue[dict[str, Any] | None] = queue.Queue()
+
+    def travailler() -> None:
+        try:
+            storyboard = _appeler_ia_storyboard(demande, lambda etape: evenements.put({"etape": etape}))
+            evenements.put({"storyboard": storyboard.model_dump(mode="json")})
+        except HTTPException as exc:
+            detail = exc.detail if isinstance(exc.detail, str) else "La génération a échoué."
+            evenements.put({"erreur": detail, "status": exc.status_code})
+        except Exception:  # noqa: BLE001 - l'écran doit toujours recevoir une fin
+            evenements.put({"erreur": "La génération a échoué de façon inattendue.", "status": 500})
+        finally:
+            evenements.put(None)
+
+    def flux() -> Iterator[str]:
+        threading.Thread(target=travailler, daemon=True).start()
+        while True:
+            evenement = evenements.get()
+            if evenement is None:
+                return
+            yield json.dumps(evenement, ensure_ascii=False) + "\n"
+
+    return StreamingResponse(flux(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/slide/rewrite", response_model=Slide)

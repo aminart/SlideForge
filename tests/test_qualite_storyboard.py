@@ -236,6 +236,31 @@ def test_storyboard_theme_dominant_garde_apres_relecture(monkeypatch):
     assert [s["theme"] for s in r.json()["slides"]] == ["dark", "light", "dark", "light"]
 
 
+def _lignes_ndjson(reponse) -> list[dict]:
+    return [json.loads(ligne) for ligne in reponse.text.splitlines() if ligne.strip()]
+
+
+def test_storyboard_en_direct_annonce_chaque_etape(monkeypatch):
+    _brancher_ia(monkeypatch, {"scénariste": PLAN, "directeur artistique et éditeur": RELECTURE,
+                               "directeur de création": SLIDES})
+    r = client.post("/api/storyboard/stream", json={"markdown": DOCUMENT, "include_appendix": False})
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("application/x-ndjson")
+    lignes = _lignes_ndjson(r)
+    assert [l.get("etape") for l in lignes[:3]] == ["plan", "slides", "relecture"]
+    assert len(lignes) == 4
+    board = lignes[3]["storyboard"]
+    assert board["key_message"] == PLAN["key_message"]
+    assert board["slides"][3]["headline"] == "Validons le budget 2026 aujourd'hui"
+
+
+def test_storyboard_en_direct_renvoie_l_erreur(monkeypatch):
+    monkeypatch.setattr(backend_main.studiodock_ia, "pour_app", lambda app_id: None)
+    r = client.post("/api/storyboard/stream", json={"markdown": DOCUMENT})
+    lignes = _lignes_ndjson(r)
+    assert lignes == [{"erreur": lignes[0]["erreur"], "status": 503}]
+    assert "Studio Dock" in lignes[0]["erreur"]
+
 # --- Passages, citations et noms (hallucinations sans chiffres) ---
 
 DOCUMENT_SOURCES = """# Bilan du projet Atlas

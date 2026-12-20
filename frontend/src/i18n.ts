@@ -317,6 +317,15 @@ export const DICT = {
         ],
       },
       longAiNote: "Le modèle d'IA poursuit la rédaction de vos slides et notes orales…",
+      stepsLabel: "Étapes de la génération",
+      steps: {
+        plan: { label: "L'histoire", detail: "L'IA dégage le message central et construit le plan, slide par slide…" },
+        slides: { label: "Les slides", detail: "L'IA rédige les slides, choisit les mises en page et écrit les notes orales…" },
+        relecture: {
+          label: "La relecture",
+          detail: "Relecture façon directeur artistique : titres, chiffres, citations et noms vérifiés…",
+        },
+      } as Record<"plan" | "slides" | "relecture", { label: string; detail: string }>,
       cancel: "Annuler",
     },
     messages: {
@@ -719,6 +728,15 @@ export const DICT = {
         ],
       },
       longAiNote: "The AI model is finishing your slides and speaker notes…",
+      stepsLabel: "Generation steps",
+      steps: {
+        plan: { label: "The story", detail: "The AI finds the key message and builds the plan, slide by slide…" },
+        slides: { label: "The slides", detail: "The AI writes the slides, picks the layouts and drafts the speaker notes…" },
+        relecture: {
+          label: "The review",
+          detail: "Art director review: headlines, figures, quotes and names checked…",
+        },
+      } as Record<"plan" | "slides" | "relecture", { label: string; detail: string }>,
       cancel: "Cancel",
     },
     messages: {
