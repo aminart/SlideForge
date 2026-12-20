@@ -4,6 +4,8 @@
 
 ### Ajouté
 
+- Aperçu animé dans le panneau Apparence : la slide précédente puis la slide active, rejouées comme en présentation
+  (transition, points un par un, chiffres) à chaque changement de palette, de thème ou de transition.
 - Écran : choix « Sombre et clair » dans « Plus d'options » (par chapitres, ou surtout sombre / surtout clair) ;
   dans l'Atelier, les points à vérifier de chaque slide (avec « C'est vérifié »), le message central et l'action
   attendue ; un message indique combien de slides la relecture automatique a corrigées. La reformulation envoie le
@@ -26,6 +28,8 @@
 
 ### Corrigé
 
+- Deck exporté : dans une fenêtre de moins de 1280 px de large, la slide s'écrasait en bande étroite au lieu
+  d'être mise à l'échelle.
 - Plus aucune valeur d'exemple dans un deck : un graphique sans données passe à un layout textuel, et le rendu
   affiche « Données à ajouter » au lieu de barres, courbe, jauge ou « 100 % » inventés.
 - L'exe garde l'historique et les thèmes personnalisés d'une session à l'autre : ils sont enregistrés dans le

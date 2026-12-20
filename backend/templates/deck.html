@@ -96,6 +96,8 @@
 
     .stage-shell {
       position: relative;
+      /* Jamais rétréci par le flex : sinon, sous 1280 px de large, la slide s'écrase au lieu d'être mise à l'échelle. */
+      flex: none;
       width: var(--stage-w);
       height: var(--stage-h);
       transform: scale(var(--stage-scale));
@@ -117,6 +119,9 @@
     }
 
     /* Mesure du débordement : le contenu part du haut pour que scrollHeight compte tout ce qui dépasse. */
+    /* Aperçu animé dans SlideForge : sans barre de contrôle ni progression. */
+    body.is-apercu .hud, body.is-apercu .progress-track { display: none !important; }
+
     .slide.is-measuring { justify-content: flex-start !important; transition: none !important; }
 
     .slide {
@@ -3086,6 +3091,26 @@
       window.addEventListener("resize", fitStage);
       updateClock();
       setInterval(updateClock, 15000);
+
+      /* ---------- Aperçu animé dans SlideForge : rejoue transition et apparitions sur demande ---------- */
+      let minuteurApercu = null;
+      function rejouerApercu() {
+        window.clearTimeout(minuteurApercu);
+        for (let i = 0; i < revealedCounts.length; i += 1) revealedCounts[i] = 0;
+        goTo(0, { revealAll: true, animateStat: true });
+        const etape = function () {
+          const fini = current >= MAIN_COUNT - 1 && revealedCounts[current] >= getFragments(current).length;
+          if (fini) return;
+          stepForward(false);
+          minuteurApercu = window.setTimeout(etape, 750);
+        };
+        minuteurApercu = window.setTimeout(etape, 900);
+      }
+      window.addEventListener("message", function (e) {
+        if (e.source !== window.parent || !e.data || e.data.type !== "slideforge-apercu") return;
+        document.body.classList.add("is-apercu");
+        rejouerApercu();
+      });
 
       slideNodes.forEach(function (_, idx) { applyFragments(idx); });
       ajusterTousLesTextes();
