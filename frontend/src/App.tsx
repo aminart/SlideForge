@@ -27,7 +27,13 @@ interface StoryboardUI {
   title: string;
   subtitle: string;
   slides: SlideUI[];
+  // Fil rouge du plan narratif (non enregistré dans l'historique)
+  key_message?: string;
+  audience_action?: string;
 }
+
+type ThemeMode = "auto" | "dark" | "light";
+const MODES_THEME: ThemeMode[] = ["auto", "dark", "light"];
 
 interface Sante {
   name: string;
@@ -580,6 +586,7 @@ const AtelierSlideForge: React.FC<{
   const [publicCible, setPublicCible] = React.useState("");
   const [durationMinutes, setDurationMinutes] = React.useState<DurationMinutes>(15);
   const [includeAppendix, setIncludeAppendix] = React.useState<boolean>(true);
+  const [themeMode, setThemeMode] = React.useState<ThemeMode>("auto");
   const [nbSlides, setNbSlides] = React.useState(11);
   const [glisserDocument, setGlisserDocument] = React.useState(false);
 
@@ -920,6 +927,7 @@ const AtelierSlideForge: React.FC<{
           duration_minutes: durationMinutes,
           slide_count: nbSlides,
           include_appendix: includeAppendix,
+          theme_mode: themeMode,
           language: lang,
         }),
       });
@@ -927,7 +935,12 @@ const AtelierSlideForge: React.FC<{
       if (!reponse.ok) {
         throw new Error(typeof donnees.detail === "string" ? donnees.detail : "Could not generate slides.");
       }
-      const board = attacherUids(donnees);
+      const board: StoryboardUI = {
+        ...attacherUids(donnees),
+        key_message: typeof donnees.key_message === "string" ? donnees.key_message : "",
+        audience_action: typeof donnees.audience_action === "string" ? donnees.audience_action : "",
+      };
+      const corrections = Array.isArray(donnees.review) ? donnees.review.length : 0;
       ignorerAutoSauvegardeRef.current = true;
       setStoryboard(board);
       setPileUndo([]);
@@ -943,6 +956,7 @@ const AtelierSlideForge: React.FC<{
       setHtmlObsolete(true);
       setModifieNonSauve(true);
       setEtape(2);
+      if (corrections > 0) setToastInfo({ message: t.messages.reviewDone(corrections) });
       void sauvegarderDansHistorique(board, { forcerNouveau: true });
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
@@ -982,6 +996,7 @@ const AtelierSlideForge: React.FC<{
           audience: publicCible.trim() || null,
           duration_minutes: durationMinutes,
           language: lang,
+          source_markdown: markdown,
         }),
       });
       const donnees = await reponse.json();
@@ -2000,6 +2015,27 @@ const AtelierSlideForge: React.FC<{
                     className="mt-3 w-full accent-primary"
                   />
                 </div>
+                <div className="flex flex-col gap-1.5 sm:col-span-2">
+                  <label htmlFor="rythme-themes" className="text-sm font-medium text-ink">
+                    {t.ui.rhythmLabel}
+                  </label>
+                  <select
+                    id="rythme-themes"
+                    className="nn-input"
+                    aria-describedby="rythme-themes-aide"
+                    value={themeMode}
+                    onChange={(e) => setThemeMode(e.target.value as ThemeMode)}
+                  >
+                    {MODES_THEME.map((mode) => (
+                      <option key={mode} value={mode}>
+                        {t.ui.rhythmOptions[mode]}
+                      </option>
+                    ))}
+                  </select>
+                  <span id="rythme-themes-aide" className="text-[13px] text-ink-subtle">
+                    {t.ui.rhythmHelp}
+                  </span>
+                </div>
                 <label className="nn-check sm:col-span-2">
                   <input
                     type="checkbox"
@@ -2073,6 +2109,22 @@ const AtelierSlideForge: React.FC<{
                   {t.ui.deckMeta(statsRythme.principales, formaterDuree(statsRythme.secondesTotales), durationMinutes)}
                 </span>
               </div>
+              {(storyboard.key_message || storyboard.audience_action) && (
+                <dl className="m-0 mt-2 flex flex-col gap-0.5 text-sm">
+                  {storyboard.key_message && (
+                    <div className="flex flex-wrap gap-x-1.5">
+                      <dt className="font-medium text-ink">{t.ui.keyMessage}</dt>
+                      <dd className="m-0 text-ink-muted">{storyboard.key_message}</dd>
+                    </div>
+                  )}
+                  {storyboard.audience_action && (
+                    <div className="flex flex-wrap gap-x-1.5">
+                      <dt className="font-medium text-ink">{t.ui.audienceAction}</dt>
+                      <dd className="m-0 text-ink-muted">{storyboard.audience_action}</dd>
+                    </div>
+                  )}
+                </dl>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -2252,6 +2304,9 @@ const AtelierSlideForge: React.FC<{
                       {t.ui.overflow}
                     </span>
                   )}
+                  {(slideActive.alerts?.length ?? 0) > 0 && (
+                    <span className="nn-chip nn-chip-warning">{t.ui.checks(slideActive.alerts?.length ?? 0)}</span>
+                  )}
 
                   <span className="flex-1" />
 
@@ -2364,6 +2419,29 @@ const AtelierSlideForge: React.FC<{
                     )}
                   </div>
                 </div>
+
+                {(slideActive.alerts?.length ?? 0) > 0 && (
+                  <div
+                    role="status"
+                    className="flex flex-col gap-2 rounded border border-warning-line bg-warning-soft px-4 py-3 text-sm text-warning-text"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="font-medium">{t.ui.checksTitle}</span>
+                      <button
+                        type="button"
+                        className="nn-btn nn-btn-secondary h-8 px-3 text-[13px]"
+                        onClick={() => modifierSlideParUid(slideActive._uid, { alerts: [] }, true)}
+                      >
+                        {t.ui.checksDismiss}
+                      </button>
+                    </div>
+                    <ul className="m-0 flex list-disc flex-col gap-1 pl-5">
+                      {slideActive.alerts?.map((alerte, i) => (
+                        <li key={i}>{alerte}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
                 {galerieOuverte && galerieImages.length > 0 && (
                   <div className="flex flex-col gap-2">
