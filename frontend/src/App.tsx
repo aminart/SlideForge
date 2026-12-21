@@ -4,7 +4,14 @@ import { AtelierSlideForge } from "./atelier/AtelierSlideForge";
 import { DICT, LangContext, lireLangueInitiale, sauvegarderLangue, useLang, type Lang } from "./i18n";
 import { PAGES, pageDepuisAdresse } from "./outils";
 import { PageHistorique } from "./pages/Historique";
-import { type Page, type Sante, type EtatIA, type HistoryEntry, type DemandeOuvertureHistorique } from "./types";
+import {
+  type Page,
+  type Sante,
+  type EtatIA,
+  type ChoixModeleIA,
+  type HistoryEntry,
+  type DemandeOuvertureHistorique,
+} from "./types";
 
 export const App: React.FC = () => {
   const [page, setPage] = React.useState<Page>(pageDepuisAdresse);
@@ -31,6 +38,19 @@ export const App: React.FC = () => {
     fetch("/health").then((r) => r.json()).then(setSante).catch(() => undefined);
     fetch("/api/ia").then((r) => r.json()).then(setIa).catch(() => setIa({ configure: false }));
     return () => window.removeEventListener("hashchange", suivre);
+  }, []);
+
+  const choisirModele = React.useCallback(async (choix: ChoixModeleIA) => {
+    const reponse = await fetch("/api/ia/modele", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(choix ?? { connexion: null, modele: null }),
+    });
+    const donnees = await reponse.json();
+    if (!reponse.ok) {
+      throw new Error(typeof donnees.detail === "string" ? donnees.detail : "Could not change the AI model.");
+    }
+    setIa(donnees);
   }, []);
 
   const nom = sante?.name ?? "SlideForge";
@@ -108,6 +128,7 @@ export const App: React.FC = () => {
           <div className={page === "atelier" ? "flex flex-col gap-6" : "hidden"}>
             <AtelierSlideForge
               ia={ia}
+              onChoisirModele={choisirModele}
               historiqueActifId={historiqueActifId}
               onHistoriqueActifChange={setHistoriqueActifId}
               onHistoriqueModifie={() => setHistoriqueRev((r) => r + 1)}

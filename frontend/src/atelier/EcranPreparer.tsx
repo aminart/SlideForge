@@ -1,6 +1,7 @@
 import React from "react";
 import { AUDIENCES, DUREE_MAX, DUREE_MIN, DUREES, SLIDES_MAX, SLIDES_MIN, STYLES_DECK } from "../outils";
 import { BarreChargement } from "../BarreChargement";
+import { ChoixModele } from "./ChoixModele";
 import { Icone, MessagesAtelier } from "./Petits";
 import { type Atelier } from "./useAtelier";
 import { type DeckStyle } from "../SlideCanvas";
@@ -385,9 +386,11 @@ export const EcranPreparer: React.FC<{ a: Atelier }> = ({ a }) => {
         )}
       </div>
 
+      <ChoixModele a={a} />
+
       {ia && !ia.configure && (
         <p className="m-0 rounded border border-warning-line bg-warning-soft px-4 py-3 text-sm text-warning-text">
-          {t.step1.aiWarning}
+          {ia.modeles?.length ? t.step1.aiChoose : t.step1.aiWarning}
         </p>
       )}
 
