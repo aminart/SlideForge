@@ -146,3 +146,23 @@ def test_la_generation_utilise_le_modele_choisi(tmp_path, monkeypatch):
     choix, donnees = backend_main._appeler_ia_json("système", "message")
     assert donnees == {"ok": True}
     assert envoyes == [("http://127.0.0.1:11434/v1/chat/completions", "local-7b")]
+
+
+def test_reponse_ia_en_flux_est_reconstituee():
+    class ReponseFlux:
+        status_code = 200
+        headers = {"content-type": "text/event-stream; charset=utf-8"}
+        text = (
+            ": ping\n\n"
+            'data: {"choices": [{"delta": {"role": "assistant"}}]}\n\n'
+            'data: {"choices": [{"delta": {"content": "{\\"titre\\": "}}]}\n\n'
+            'data: {"choices": [{"delta": {"content": "\\"Budget\\"}"}}]}\n\n'
+            "data: [DONE]\n\n"
+        )
+
+    assert backend_main._extraire_json(backend_main._lire_contenu_reponse(ReponseFlux())) == {"titre": "Budget"}
+
+
+def test_appel_ia_demande_le_flux_et_un_delai_long():
+    assert backend_main.DELAI_IA.read >= 300
+    assert backend_main.DELAI_IA.connect <= 30

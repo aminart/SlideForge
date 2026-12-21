@@ -2,6 +2,12 @@
 
 ## [Non publié]
 
+### Corrigé
+
+- Plus d'erreur « Le modèle d'IA a mis trop de temps à répondre » avec un modèle lent ou un long document : la
+  réponse de l'IA arrive désormais en flux, et l'attente ne s'arrête que si le modèle reste muet 10 minutes (au lieu
+  de 2 minutes au total par étape).
+
 ## [0.4.0] — 2026-12-21
 
 ### Ajouté
