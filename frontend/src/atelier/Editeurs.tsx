@@ -1,6 +1,6 @@
 import React from "react";
 import { MODELES_SVG_CUSTOM, MODELES_MERMAID, CHIP_BTN_CLASS } from "../outils";
-import { type ChartDataItem, type Slide } from "../SlideCanvas";
+import { type ChartDataItem, type Slide, type TableData } from "../SlideCanvas";
 import { useLang } from "../i18n";
 
 /* ==================== Éditeur SVG sur mesure & image_prompt (custom_visual) ==================== */
@@ -89,7 +89,8 @@ export const EditeurCustomVisual: React.FC<{
   );
 };
 
-/* ==================== Éditeur de données chiffrées (scale_bars / donut_metric / sparkline_trend) ==================== */
+/* ==================== Éditeur de données chiffrées (scale_bars, donut_metric, sparkline_trend, column_chart, versus,
+   stacked_share) ==================== */
 
 export const EditeurChartData: React.FC<{
   uid: string;
@@ -99,7 +100,11 @@ export const EditeurChartData: React.FC<{
 }> = ({ uid, slide, onChange, onClose }) => {
   const { t } = useLang();
   const items: ChartDataItem[] = slide.chart_data ?? [];
-  const pct = Math.max(0, Math.min(100, slide.target_percent ?? 75));
+  const pct = Math.max(0, Math.min(100, slide.target_percent ?? 0));
+  const maxItems = slide.layout === "versus" ? 2 : slide.layout === "stacked_share" ? 6 : 8;
+  const avecSeries = slide.layout === "column_chart";
+  const deuxSeries = avecSeries && items.length > 0 && items.every((it) => it.compare_value != null);
+  const series = slide.series_labels ?? [];
 
   const majItem = (idx: number, patch: Partial<ChartDataItem>) => {
     const suivants = items.map((it, i) => {
@@ -108,9 +113,32 @@ export const EditeurChartData: React.FC<{
       if (patch.value !== undefined && (it.display_value === String(it.value) || !it.display_value)) {
         merged.display_value = String(patch.value);
       }
+      if (
+        patch.compare_value != null &&
+        (it.compare_display_value === String(it.compare_value) || !it.compare_display_value)
+      ) {
+        merged.compare_display_value = String(patch.compare_value);
+      }
       return merged;
     });
     onChange({ chart_data: suivants });
+  };
+
+  const basculerSeries = (active: boolean) => {
+    onChange({
+      chart_data: items.map((it) =>
+        active
+          ? { ...it, compare_value: it.compare_value ?? 0, compare_display_value: it.compare_display_value ?? "" }
+          : { ...it, compare_value: null, compare_display_value: "" },
+      ),
+      series_labels: active ? [series[0] ?? "", series[1] ?? ""] : series.slice(0, 1),
+    });
+  };
+
+  const majSerie = (idx: 0 | 1, nom: string) => {
+    const suivantes = [series[0] ?? "", series[1] ?? ""];
+    suivantes[idx] = nom;
+    onChange({ series_labels: suivantes });
   };
 
   const supprimerItem = (idx: number) => {
@@ -124,9 +152,10 @@ export const EditeurChartData: React.FC<{
         ...items,
         {
           label: slide.layout === "sparkline_trend" ? `Q${num}` : t.editors.defaultItemLabel(num),
-          value: 50,
-          display_value: "50",
+          value: 0,
+          display_value: "",
           highlight: false,
+          ...(deuxSeries ? { compare_value: 0, compare_display_value: "" } : {}),
         },
       ],
     });
@@ -136,14 +165,18 @@ export const EditeurChartData: React.FC<{
     <div onClick={(e) => e.stopPropagation()} className="flex flex-col gap-3 rounded-md border border-line bg-surface-2 p-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-bold text-accent">
-          {slide.layout === "donut_metric"
-            ? t.editors.donutTitle
-            : slide.layout === "scale_bars"
-              ? t.editors.barsTitle
-              : t.editors.sparkTitle}
+          {
+            {
+              donut_metric: t.editors.donutTitle,
+              scale_bars: t.editors.barsTitle,
+              column_chart: t.editors.columnsTitle,
+              versus: t.editors.versusTitle,
+              stacked_share: t.editors.shareTitle,
+            }[slide.layout as string] ?? t.editors.sparkTitle
+          }
         </span>
         <div className="flex items-center gap-2">
-          {slide.layout !== "donut_metric" && items.length < 8 && (
+          {slide.layout !== "donut_metric" && items.length < maxItems && (
             <button type="button" className="nn-btn nn-btn-soft min-h-[36px] px-3 text-xs" onClick={ajouterItem}>
               {t.editors.addData}
             </button>
@@ -155,6 +188,42 @@ export const EditeurChartData: React.FC<{
           )}
         </div>
       </div>
+
+      <p className="text-xs text-ink-muted">{t.editors.dataSourceHint}</p>
+
+      {avecSeries && (
+        <div className="flex flex-col gap-2">
+          <label className="flex items-center gap-2 text-xs font-medium text-ink">
+            <input
+              type="checkbox"
+              className="accent-primary"
+              checked={deuxSeries}
+              onChange={(e) => basculerSeries(e.target.checked)}
+            />
+            {t.editors.secondSeries}
+          </label>
+          {deuxSeries && (
+            <div className="grid gap-2 sm:grid-cols-2">
+              <input
+                type="text"
+                aria-label={t.editors.seriesComparePh}
+                className="nn-input py-1.5 text-xs"
+                value={series[1] ?? ""}
+                onChange={(e) => majSerie(1, e.target.value)}
+                placeholder={t.editors.seriesComparePh}
+              />
+              <input
+                type="text"
+                aria-label={t.editors.seriesMainPh}
+                className="nn-input py-1.5 text-xs"
+                value={series[0] ?? ""}
+                onChange={(e) => majSerie(0, e.target.value)}
+                placeholder={t.editors.seriesMainPh}
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       {slide.layout === "donut_metric" ? (
         <div className="grid items-center gap-3 sm:grid-cols-3">
@@ -197,16 +266,27 @@ export const EditeurChartData: React.FC<{
               <input
                 type="text"
                 aria-label={t.editors.labelAria(idx + 1)}
-                className="nn-input col-span-5 py-1.5 text-xs"
+                className={`nn-input ${deuxSeries ? "col-span-3" : "col-span-5"} py-1.5 text-xs`}
                 value={it.label}
                 onChange={(e) => majItem(idx, { label: e.target.value })}
                 placeholder={t.editors.labelPh}
               />
+              {deuxSeries && (
+                <input
+                  type="number"
+                  step="any"
+                  aria-label={t.editors.compareAria(idx + 1)}
+                  className="nn-input col-span-2 py-1.5 font-mono text-xs"
+                  value={it.compare_value ?? 0}
+                  onChange={(e) => majItem(idx, { compare_value: Number(e.target.value) || 0 })}
+                  placeholder={t.editors.comparePh}
+                />
+              )}
               <input
                 type="number"
                 step="any"
                 aria-label={t.editors.valueAria(idx + 1)}
-                className="nn-input col-span-3 py-1.5 font-mono text-xs"
+                className={`nn-input ${deuxSeries ? "col-span-2" : "col-span-3"} py-1.5 font-mono text-xs`}
                 value={it.value}
                 onChange={(e) => majItem(idx, { value: Number(e.target.value) || 0 })}
                 placeholder={t.editors.valuePh}
@@ -214,7 +294,7 @@ export const EditeurChartData: React.FC<{
               <input
                 type="text"
                 aria-label={t.editors.displayAria(idx + 1)}
-                className="nn-input col-span-2 py-1.5 font-mono text-xs"
+                className={`nn-input ${deuxSeries ? "col-span-3" : "col-span-2"} py-1.5 font-mono text-xs`}
                 value={it.display_value}
                 onChange={(e) => majItem(idx, { display_value: e.target.value })}
                 placeholder={t.editors.displayPh}
@@ -244,6 +324,146 @@ export const EditeurChartData: React.FC<{
           ))}
         </div>
       )}
+    </div>
+  );
+};
+
+/* ==================== Éditeur du tableau comparatif (comparison_table) ==================== */
+
+const TABLE_COLONNES_MAX = 5;
+const TABLE_LIGNES_MAX = 6;
+
+export const EditeurTableau: React.FC<{
+  slide: Slide;
+  onChange: (patch: Partial<Slide>) => void;
+  onClose?: () => void;
+}> = ({ slide, onChange, onClose }) => {
+  const { t } = useLang();
+  const table: TableData = slide.table_data ?? { columns: [], rows: [], highlight_column: null };
+  const colonnes = table.columns.length >= 3 ? table.columns : [t.editors.criterionPh, "", ""];
+  const largeur = colonnes.length;
+  const lignes = (table.rows.length ? table.rows : [[""], [""]]).map((l) =>
+    [...l, ...Array(largeur).fill("")].slice(0, largeur),
+  );
+  const forte = table.highlight_column ?? null;
+
+  const ecrire = (patch: Partial<TableData>) =>
+    onChange({ table_data: { columns: colonnes, rows: lignes, highlight_column: forte, ...patch } });
+
+  const majColonne = (j: number, texte: string) => ecrire({ columns: colonnes.map((c, i) => (i === j ? texte : c)) });
+  const majCellule = (i: number, j: number, texte: string) =>
+    ecrire({ rows: lignes.map((l, li) => (li === i ? l.map((c, cj) => (cj === j ? texte : c)) : l)) });
+  const ajouterColonne = () =>
+    ecrire({ columns: [...colonnes, ""], rows: lignes.map((l) => [...l, ""]) });
+  const retirerColonne = (j: number) =>
+    ecrire({
+      columns: colonnes.filter((_, i) => i !== j),
+      rows: lignes.map((l) => l.filter((_, i) => i !== j)),
+      highlight_column: forte === j ? null : forte !== null && forte > j ? forte - 1 : forte,
+    });
+  const ajouterLigne = () => ecrire({ rows: [...lignes, Array(largeur).fill("")] });
+  const retirerLigne = (i: number) => ecrire({ rows: lignes.filter((_, li) => li !== i) });
+
+  return (
+    <div onClick={(e) => e.stopPropagation()} className="flex flex-col gap-3 rounded-md border border-line bg-surface-2 p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-bold text-accent">{t.editors.tableTitle}</span>
+        <div className="flex items-center gap-2">
+          {largeur < TABLE_COLONNES_MAX && (
+            <button type="button" className="nn-btn nn-btn-soft min-h-[36px] px-3 text-xs" onClick={ajouterColonne}>
+              {t.editors.addColumn}
+            </button>
+          )}
+          {lignes.length < TABLE_LIGNES_MAX && (
+            <button type="button" className="nn-btn nn-btn-soft min-h-[36px] px-3 text-xs" onClick={ajouterLigne}>
+              {t.editors.addRow}
+            </button>
+          )}
+          {onClose && (
+            <button type="button" className="nn-icon-btn" onClick={onClose} aria-label={t.editors.closeDataAria}>
+              ✕
+            </button>
+          )}
+        </div>
+      </div>
+      <p className="text-xs text-ink-muted">
+        {t.editors.dataSourceHint} {t.editors.tableYesNoHint}
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full border-separate border-spacing-1 text-xs">
+          <thead>
+            <tr>
+              {colonnes.map((col, j) => (
+                <th key={j} className="text-left align-bottom font-medium">
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      aria-label={j === 0 ? t.editors.criterionPh : t.editors.optionPh(j)}
+                      className="nn-input min-w-[6rem] py-1.5 text-xs font-semibold"
+                      value={col}
+                      onChange={(e) => majColonne(j, e.target.value)}
+                      placeholder={j === 0 ? t.editors.criterionPh : t.editors.optionPh(j)}
+                    />
+                    {j > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => ecrire({ highlight_column: forte === j ? null : j })}
+                          title={t.editors.highlightColumnTitle}
+                          aria-label={t.editors.highlightAria(col || t.editors.optionPh(j))}
+                          aria-pressed={forte === j}
+                          className={`nn-btn min-h-[32px] px-2 text-xs ${forte === j ? "nn-btn-primary" : "nn-btn-secondary"}`}
+                        >
+                          ★
+                        </button>
+                        <button
+                          type="button"
+                          className="nn-icon-btn text-danger-text"
+                          disabled={largeur <= 3}
+                          onClick={() => retirerColonne(j)}
+                          aria-label={t.editors.deleteColumnAria(j)}
+                        >
+                          ✕
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </th>
+              ))}
+              <th aria-hidden="true" />
+            </tr>
+          </thead>
+          <tbody>
+            {lignes.map((ligne, i) => (
+              <tr key={i}>
+                {ligne.map((cellule, j) => (
+                  <td key={j}>
+                    <input
+                      type="text"
+                      aria-label={j === 0 ? `${t.editors.criterionPh} ${i + 1}` : t.editors.cellAria(i + 1, j)}
+                      className={`nn-input min-w-[6rem] py-1.5 text-xs ${j === 0 ? "font-semibold" : ""}`}
+                      value={cellule}
+                      onChange={(e) => majCellule(i, j, e.target.value)}
+                      placeholder={j === 0 ? t.editors.criterionPh : t.editors.cellPh}
+                    />
+                  </td>
+                ))}
+                <td>
+                  <button
+                    type="button"
+                    className="nn-icon-btn text-danger-text"
+                    disabled={lignes.length <= 2}
+                    onClick={() => retirerLigne(i)}
+                    aria-label={t.editors.deleteRowAria(i + 1)}
+                  >
+                    ✕
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 };

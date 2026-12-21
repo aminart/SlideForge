@@ -453,6 +453,19 @@
               <ul class="mini-items">
                 <li>↗ {% for pt in slide.sparkline_geom.points %}{{ pt.label }} ({{ pt.display_value }}){% if not loop.last %} → {% endif %}{% endfor %}</li>
               </ul>
+              {% elif slide.layout in ["column_chart", "versus", "stacked_share"] and slide.chart_data %}
+              <ul class="mini-items">
+                {% for item in slide.chart_data[:4] %}
+                <li>▪ {{ item.label }} : {% if item.compare_value is not none %}{{ item.compare_display_value }} → {% endif %}{{ item.display_value }}</li>
+                {% endfor %}
+              </ul>
+              {% elif slide.layout == "comparison_table" and slide.table_geom %}
+              <ul class="mini-items">
+                <li>▦ {{ slide.table_geom.columns[1:] | join(" · ") }}</li>
+                {% for ligne in slide.table_geom.rows[:2] %}
+                <li>▪ {{ ligne.label }} : {{ ligne.cells | map(attribute="text") | join(" / ") }}</li>
+                {% endfor %}
+              </ul>
               {% elif slide.layout == "custom_visual" %}
               <div class="mini-diagram-tag">{{ "Schéma SVG sur mesure" if slide.custom_svg else "Visuel sur mesure" }}</div>
               {% elif slide.body_items %}

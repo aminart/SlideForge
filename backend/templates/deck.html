@@ -506,6 +506,8 @@
       .takeaway-pill,
       .scale-bar-row,
       .spark-panel,
+      .columns-panel,
+      .versus-card,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -520,6 +522,8 @@
       .takeaway-pill,
       .scale-bar-row,
       .spark-panel,
+      .columns-panel,
+      .versus-card,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -527,7 +531,7 @@
       box-shadow: none;
       background: var(--s-surface-strong);
     }
-    [data-card-style="flat"] :is(.contrast-card.is-after, .scale-bar-row.is-highlight) {
+    [data-card-style="flat"] :is(.contrast-card.is-after, .scale-bar-row.is-highlight, .versus-card.is-highlight) {
       background: var(--s-accent-soft);
       border-color: transparent;
       box-shadow: none;
@@ -540,6 +544,8 @@
       .takeaway-pill,
       .scale-bar-row,
       .spark-panel,
+      .columns-panel,
+      .versus-card,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -547,7 +553,7 @@
       box-shadow: none;
       background: var(--s-surface);
     }
-    [data-card-style="border"] :is(.contrast-card.is-after, .scale-bar-row.is-highlight) {
+    [data-card-style="border"] :is(.contrast-card.is-after, .scale-bar-row.is-highlight, .versus-card.is-highlight) {
       border-color: var(--s-accent);
       box-shadow: none;
     }
@@ -559,6 +565,8 @@
       .takeaway-pill,
       .scale-bar-row,
       .spark-panel,
+      .columns-panel,
+      .versus-card,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -573,6 +581,8 @@
       .takeaway-pill,
       .scale-bar-row,
       .spark-panel,
+      .columns-panel,
+      .versus-card,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -586,6 +596,8 @@
       .takeaway-pill,
       .scale-bar-row,
       .spark-panel,
+      .columns-panel,
+      .versus-card,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -593,7 +605,7 @@
       box-shadow: 7px 7px 0 0 var(--s-accent);
       background: var(--s-surface);
     }
-    [data-card-style="brutalist"] :is(.contrast-card.is-after, .scale-bar-row.is-highlight) {
+    [data-card-style="brutalist"] :is(.contrast-card.is-after, .scale-bar-row.is-highlight, .versus-card.is-highlight) {
       border-color: var(--s-accent);
       box-shadow: 7px 7px 0 0 var(--s-ink);
     }
@@ -1094,6 +1106,86 @@
     .spark-axis-label { font-family: var(--font-sans); font-size: 19px; font-weight: 600; fill: var(--s-ink-muted); }
     .spark-axis-label.is-highlight { fill: var(--s-ink); font-weight: 800; }
 
+    /* ==================== Comparaisons : column_chart, versus, stacked_share, comparison_table ==================== */
+    .layout-column_chart, .layout-versus, .layout-stacked_share, .layout-comparison_table { justify-content: flex-start; padding-top: 62px; }
+    :is(.layout-column_chart, .layout-versus, .layout-stacked_share, .layout-comparison_table) .headline { font-size: 46px; margin-bottom: 26px; max-width: 1020px; }
+    .chart-legend { display: flex; gap: 22px; margin: -8px 0 14px; font-size: 18px; font-weight: 600; color: var(--s-ink-muted); }
+    .chart-legend span { display: inline-flex; align-items: center; gap: 8px; }
+    .chart-legend i { width: 14px; height: 14px; border-radius: 4px; display: inline-block; }
+    .serie-0 { background: var(--s-ink-muted); opacity: 0.55; }
+    .serie-1 { background: var(--s-accent); }
+
+    .columns-panel {
+      flex: 1; min-height: 0; max-height: 430px; width: 100%;
+      display: flex; align-items: stretch; gap: 18px; padding: 22px 26px 16px;
+      border-radius: 22px; background: var(--s-surface); border: 1px solid var(--s-border);
+    }
+    .column-group { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+    .column-bars { flex: 1; min-height: 0; display: flex; align-items: flex-end; justify-content: center; gap: 8px; border-bottom: 2px solid var(--s-border); }
+    .column-bar { flex: 1 1 0; max-width: 92px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 6px; min-width: 0; }
+    .column-value { font-family: var(--font-mono); font-size: 19px; font-weight: 800; color: var(--s-ink-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .column-fill {
+      width: 100%; height: 0%; border-radius: 10px 10px 3px 3px;
+      transition: height 0.9s cubic-bezier(0.22, 1, 0.36, 1); transition-delay: var(--bar-delay, 0.1s);
+    }
+    .column-fill.serie-1 { background: var(--s-ink-muted); opacity: 0.78; }
+    .column-group.is-double .column-fill.serie-1 { background: var(--s-accent); opacity: 1; }
+    .column-group.is-highlight .column-fill.serie-1 { background: linear-gradient(180deg, var(--s-accent-2) 0%, var(--s-accent) 100%); opacity: 1; box-shadow: 0 0 18px var(--s-accent-soft); }
+    .column-group.is-highlight .column-value { color: var(--s-accent); }
+    .slide.active .column-fill, .slide.is-active .column-fill { height: var(--col-h, 0%); }
+    .column-label { font-size: 18px; font-weight: 700; color: var(--s-ink); text-align: center; line-height: 1.2; overflow-wrap: anywhere; }
+    .column-group.is-highlight .column-label { color: var(--s-accent-ink); }
+
+    .versus-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 26px; align-items: center; width: 100%; }
+    .versus-card {
+      display: flex; flex-direction: column; gap: 16px; padding: 34px 32px; min-width: 0;
+      border-radius: 22px; background: var(--s-surface); border: 1px solid var(--s-border);
+    }
+    .versus-card.is-highlight { border-color: var(--s-accent); background: linear-gradient(155deg, var(--s-accent-soft), var(--s-surface)); }
+    .versus-label { font-size: 22px; font-weight: 700; color: var(--s-ink-muted); overflow-wrap: anywhere; }
+    .versus-value { font-size: 84px; font-weight: 900; line-height: 1; letter-spacing: -0.04em; color: var(--s-ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .versus-card.is-highlight .versus-value { color: var(--s-accent); }
+    .versus-track { height: 14px; border-radius: 999px; background: var(--s-surface-strong); overflow: hidden; }
+    .versus-fill { height: 100%; width: 0%; border-radius: 999px; background: var(--s-ink-muted); opacity: 0.7; transition: width 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.2s; }
+    .versus-card.is-highlight .versus-fill { background: linear-gradient(90deg, var(--s-accent), var(--s-accent-2)); opacity: 1; }
+    .slide.active .versus-fill, .slide.is-active .versus-fill { width: var(--bar-w, 0%); }
+    .versus-badge {
+      width: 72px; height: 72px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      font-family: var(--font-mono); font-size: 22px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;
+      color: var(--s-ink-muted); border: 2px solid var(--s-border); background: var(--s-surface);
+    }
+
+    .share-bar { display: flex; width: 100%; height: 72px; border-radius: 18px; overflow: hidden; gap: 4px; margin-top: 8px; }
+    .share-seg { height: 100%; flex: 0 0 auto; width: 0%; transition: width 0.9s cubic-bezier(0.22, 1, 0.36, 1); transition-delay: var(--bar-delay, 0.1s); }
+    .slide.active .share-seg, .slide.is-active .share-seg { width: var(--seg-w, 0%); }
+    .tone-0 { background: var(--s-accent); }
+    .tone-1 { background: color-mix(in srgb, var(--s-accent) 62%, var(--s-surface-strong)); }
+    .tone-2 { background: color-mix(in srgb, var(--s-accent-2) 70%, var(--s-surface-strong)); }
+    .tone-3 { background: color-mix(in srgb, var(--s-ink-muted) 70%, var(--s-surface-strong)); }
+    .tone-4 { background: color-mix(in srgb, var(--s-accent) 34%, var(--s-surface-strong)); }
+    .tone-5 { background: color-mix(in srgb, var(--s-ink-muted) 40%, var(--s-surface-strong)); }
+    .share-seg.is-highlight { box-shadow: inset 0 0 0 3px var(--s-ink); }
+    .share-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px 28px; margin-top: 34px; width: 100%; }
+    .share-item { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 12px; align-items: start; }
+    .share-swatch { width: 18px; height: 18px; border-radius: 5px; margin-top: 6px; }
+    .share-label { font-size: 20px; font-weight: 600; color: var(--s-ink-body, var(--s-ink)); line-height: 1.3; overflow-wrap: anywhere; }
+    .share-value { grid-column: 2; font-family: var(--font-mono); font-size: 30px; font-weight: 800; color: var(--s-ink); font-variant-numeric: tabular-nums; }
+    .share-item.is-highlight .share-value { color: var(--s-accent); }
+
+    .compare-table-wrap { width: 100%; flex: 1; min-height: 0; display: flex; align-items: flex-start; }
+    .compare-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 21px; }
+    .compare-table th, .compare-table td { padding: 15px 18px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--s-border); overflow-wrap: anywhere; line-height: 1.25; }
+    .compare-table thead th { font-size: 19px; font-weight: 800; color: var(--s-ink); text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 2px solid var(--s-border); }
+    .compare-table thead th:first-child { color: var(--s-ink-muted); }
+    .compare-table tbody th { font-weight: 700; color: var(--s-ink-muted); width: 26%; }
+    .compare-table td { font-weight: 600; color: var(--s-ink); }
+    .compare-table .is-highlight { background: var(--s-accent-soft); }
+    .compare-table thead .is-highlight { color: var(--s-accent-ink); border-radius: 14px 14px 0 0; border-bottom-color: var(--s-accent); }
+    .compare-table tbody tr:last-child .is-highlight { border-radius: 0 0 14px 14px; }
+    .cell-yes, .cell-no { display: inline-flex; width: 34px; height: 34px; border-radius: 50%; align-items: center; justify-content: center; font-weight: 900; font-size: 19px; }
+    .cell-yes { background: var(--s-accent); color: var(--s-on-accent, #FFFFFF); }
+    .cell-no { background: var(--s-surface-strong); color: var(--s-ink-muted); }
+
     /* ==================== Layout 13: custom_visual ==================== */
     .layout-custom_visual {
       justify-content: flex-start;
@@ -1412,6 +1504,9 @@
       .slide { transform: none !important; }
       .custom-svg-wrap { transform: none !important; }
       .scale-bar-fill { width: var(--bar-w, 0%) !important; }
+      .versus-fill { width: var(--bar-w, 0%) !important; }
+      .column-fill { height: var(--col-h, 0%) !important; }
+      .share-seg { width: var(--seg-w, 0%) !important; }
       .donut-progress { stroke-dashoffset: var(--ring-offset, 0) !important; }
       .spark-line { stroke-dashoffset: 0 !important; }
       .spark-area { opacity: 0.14 !important; }
@@ -1439,6 +1534,9 @@
       .slide:last-child { page-break-after: auto !important; break-after: auto !important; }
       .reveal-item, .reveal-item.is-hidden { opacity: 1 !important; transform: none !important; filter: none !important; }
       .scale-bar-fill { width: var(--bar-w, 0%) !important; transition: none !important; }
+      .versus-fill { width: var(--bar-w, 0%) !important; transition: none !important; }
+      .column-fill { height: var(--col-h, 0%) !important; transition: none !important; }
+      .share-seg { width: var(--seg-w, 0%) !important; transition: none !important; }
       .donut-progress { stroke-dashoffset: var(--ring-offset, 0) !important; transition: none !important; }
       .spark-line { stroke-dashoffset: 0 !important; transition: none !important; }
       .spark-area { opacity: 0.14 !important; transition: none !important; }
@@ -1717,6 +1815,90 @@
                 </g>
                 {% endfor %}
               </svg>
+            </div>
+            {% endif %}
+
+          {% elif slide.layout in ["column_chart", "versus", "stacked_share", "comparison_table"] %}
+            {% if slide.kicker %}<div class="kicker" data-morph-role="kicker">{{ slide.kicker }}</div>{% endif %}
+            <h2 class="headline" data-morph-role="headline">{{ slide.headline }}</h2>
+            {% set geom = slide.columns_geom if slide.layout == "column_chart" else (slide.versus_geom if slide.layout == "versus" else (slide.share_geom if slide.layout == "stacked_share" else slide.table_geom)) %}
+            {% if not geom %}
+            <div class="visual-placeholder chart-empty">
+              <span class="visual-placeholder-badge">{{ "Data needed" if is_en else "Données à ajouter" }}</span>
+              <p class="visual-placeholder-query">{{ "Add the figures from your document in SlideForge." if is_en else "Ajoutez les chiffres de votre document dans SlideForge." }}</p>
+            </div>
+            {% elif slide.layout == "column_chart" %}
+            {% if geom.legend %}
+            <div class="chart-legend">
+              {% for serie in geom.legend %}<span><i class="serie-{{ serie.serie }}"></i>{{ serie.label }}</span>{% endfor %}
+            </div>
+            {% endif %}
+            <div class="columns-panel spotlight-group" role="img" aria-label="{{ slide.headline }}">
+              {% for groupe in geom.groups %}
+              <div class="column-group{% if groupe.highlight %} is-highlight{% endif %}{% if geom.double %} is-double{% endif %}">
+                <div class="column-bars">
+                  {% for barre in groupe.bars %}
+                  <div class="column-bar">
+                    <span class="column-value">{{ barre.display_value }}</span>
+                    <div class="column-fill serie-{{ barre.serie }}" style="--col-h: {{ barre.height_pct }}%; --bar-delay: {{ groupe.delay_s }}s;"></div>
+                  </div>
+                  {% endfor %}
+                </div>
+                <div class="column-label">{{ groupe.label }}</div>
+              </div>
+              {% endfor %}
+            </div>
+            {% elif slide.layout == "versus" %}
+            <div class="versus-grid spotlight-group">
+              {% for cote in geom.sides %}
+              <div class="versus-card interactive-card{% if cote.highlight %} is-highlight{% endif %}">
+                <span class="versus-label">{{ cote.label }}</span>
+                <span class="versus-value">{{ cote.display_value }}</span>
+                <div class="versus-track"><div class="versus-fill" style="--bar-w: {{ cote.width_pct }}%;"></div></div>
+              </div>
+              {% if loop.first %}<div class="versus-badge" aria-hidden="true">vs</div>{% endif %}
+              {% endfor %}
+            </div>
+            {% elif slide.layout == "stacked_share" %}
+            <div class="share-bar" role="img" aria-label="{{ slide.headline }}">
+              {% for seg in geom.segments %}
+              <div class="share-seg tone-{{ seg.tone }}{% if seg.highlight %} is-highlight{% endif %}" style="--seg-w: {{ seg.share_pct }}%; --bar-delay: {{ seg.delay_s }}s;"></div>
+              {% endfor %}
+            </div>
+            <div class="share-legend">
+              {% for seg in geom.segments %}
+              <div class="share-item{% if seg.highlight %} is-highlight{% endif %}">
+                <span class="share-swatch tone-{{ seg.tone }}"></span>
+                <span class="share-label">{{ seg.label }}</span>
+                <span class="share-value">{{ seg.display_value }}</span>
+              </div>
+              {% endfor %}
+            </div>
+            {% else %}
+            <div class="compare-table-wrap">
+              <table class="compare-table">
+                <thead>
+                  <tr>
+                    {% for col in geom.columns %}
+                    <th scope="col"{% if geom.highlight == loop.index0 %} class="is-highlight"{% endif %}>{{ col }}</th>
+                    {% endfor %}
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for ligne in geom.rows %}
+                  <tr>
+                    <th scope="row">{{ ligne.label }}</th>
+                    {% for c in ligne.cells %}
+                    <td{% if geom.highlight == loop.index %} class="is-highlight"{% endif %}>
+                      {% if c.kind == "yes" %}<span class="cell-yes" aria-label="{{ c.text }}">✓</span>
+                      {% elif c.kind == "no" %}<span class="cell-no" aria-label="{{ c.text }}">✕</span>
+                      {% else %}{{ c.text }}{% endif %}
+                    </td>
+                    {% endfor %}
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
             </div>
             {% endif %}
 
@@ -2760,7 +2942,8 @@
       /* ---------- Texte trop long : réduit jusqu'à tenir dans la slide ---------- */
       const FIT_TITRES = ".headline, .quote-body, .stat-figure";
       const FIT_TEXTES = ".kicker, .hero-meta-item, .stat-note, .contrast-label, .contrast-text, .pillar-title, .pillar-desc, " +
-        ".timeline-label, .timeline-text, .split-list li, .takeaway-pill, .bleed-caption, .quote-author, .donut-points li, .scale-bar-label";
+        ".timeline-label, .timeline-text, .split-list li, .takeaway-pill, .bleed-caption, .quote-author, .donut-points li, .scale-bar-label, " +
+        ".column-label, .versus-label, .versus-value, .share-label, .compare-table th, .compare-table td";
       // Titres : seul un mot trop large compte (les jambages dépassent toujours un peu en hauteur).
       const FIT_LIGNES = ".headline, .quote-body, .stat-figure";
       const FIT_BOITES = ".interactive-card, .split-copy, .donut-copy";

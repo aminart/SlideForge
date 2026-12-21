@@ -14,8 +14,9 @@ par slide, peu de mots à l'écran, et l'essentiel du discours dans les notes de
    - les **slides**, qui suivent ce plan ;
    - une **relecture** par un « directeur artistique », guidée par des contrôles automatiques : chiffres absents du
      document, slides trop chargées, titres trop longs, layouts incomplets.
-3. **Atelier.** Chaque slide se modifie directement : texte, mise en page (13 layouts : chiffre clé, contraste,
-   trois piliers, frise, barres, jauge, courbe, schéma sur mesure…), thème sombre ou clair, données des graphiques,
+3. **Atelier.** Chaque slide se modifie directement : texte, mise en page (17 layouts : chiffre clé, contraste,
+   trois piliers, frise, barres, colonnes, face-à-face, répartition, tableau comparatif, jauge, courbe, schéma sur
+   mesure…), thème sombre ou clair, données des graphiques,
    schémas Mermaid, images extraites du document, notes. On peut reformuler une slide avec l'IA. Les points à
    vérifier restent affichés jusqu'à « C'est vérifié ».
 4. **Présenter ou exporter.** « Présenter » ouvre le deck en plein écran dans l'app. Exporter donne :
