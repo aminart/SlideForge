@@ -5,7 +5,7 @@ par slide, peu de mots à l'écran, et l'essentiel du discours dans les notes de
 
 ## Ce que fait l'app
 
-1. **Préparer.** Déposez un document (PDF, Word, PowerPoint, Excel ou Markdown, 25 Mo au plus) ou collez du texte,
+1. **Préparer.** Déposez un document (PDF, Word, PowerPoint, Excel, Markdown ou texte, 25 Mo au plus) ou collez du texte,
    puis choisissez le public (direction, équipe, client) et la durée (5, 15 ou 30 minutes). Dans « Plus
    d'options » : titre, précision sur le public, palette, nombre de slides, rythme sombre / clair et annexes de
    questions-réponses.
