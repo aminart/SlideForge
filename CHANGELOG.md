@@ -4,19 +4,35 @@
 
 ### Ajouté
 
+- Quatre nouveaux visuels pour comparer : colonnes (une série, ou deux séries côte à côte comme 2024 / 2025),
+  face-à-face de deux chiffres, répartition d'un tout en barre 100 % et tableau comparatif d'options sur plusieurs
+  critères (« oui » / « non » affichés en ✓ / ✕). L'IA les choisit quand le document compare des chiffres ou des
+  options ; ils se modifient dans l'atelier (panneau « Données ») et s'exportent en HTML, PDF et mémo.
+
+### Corrigé
+
+- Vérification des chiffres plus fine : les petits chiffres avec unité (« 7 % », « 3× ») sont vérifiés, la
+  longueur d'une barre doit correspondre au chiffre affiché, les parts d'un camembert sont vérifiées même petites,
+  et un arrondi honnête (« 1,23 M€ » pour 1 234 567 €) n'est plus signalé. La jauge dessine le pourcentage affiché,
+  et un camembert ou une jauge aux valeurs absentes du document est retiré. L'IA a pour consigne de ne calculer
+  aucun chiffre nouveau (total, écart, évolution en %).
+- Un graphique ne montre plus de valeur absente du document : après la relecture, chaque valeur introuvable est
+  retirée (la slide repasse en texte s'il ne reste pas assez de données) et signalée dans la revue. Les chiffres
+  des tableaux, des schémas Mermaid et des dessins SVG sont aussi vérifiés.
+- L'atelier n'affiche plus de valeurs d'exemple (42, 68, 95, 75 %…) dans un graphique vide : un emplacement
+  « Données à ajouter » les remplace, et changer de mise en page n'invente plus de chiffres.
+- Texte qui sortait des blocs ou était coupé sur les slides générées. L'atelier réduit désormais le texte trop
+  long comme l'export (il ne faisait que le signaler), et les titres en cours d'édition ne sont plus écrasés à
+  quelques lignes. À l'export, un contenu centré qui débordait en haut et en bas est repéré et réduit.
+  Le chiffre de la jauge tient dans l'anneau, les libellés des schémas passent à la ligne ou rapetissent au lieu
+  d'être tronqués ou de sortir de leurs cases, et le surtitre, les sources et les messages de conclusion ne sont
+  plus coupés dans l'atelier.
+### Ajouté
+
 - Choix du modèle d'IA dans Préparer : la liste propose tous les modèles des connexions de Studio Dock (en ligne ou
   sur cet ordinateur). Le choix est gardé pour les prochaines présentations (`reglages.json`) et sert aussi à
   reformuler une slide ; « Celui de Studio Dock » revient au modèle attribué à l'app. Nouveau point d'accès
   `PUT /api/ia/modele` ; `/api/ia` liste les modèles disponibles, jamais la clé.
-
-### Corrigé
-
-- Moins de chiffres inventés dans les slides générées. Un graphique (barres, courbe, jauge, camembert) dont les
-  valeurs ne sont pas dans le document est retiré après la relecture et la slide passe en texte (compté dans les
-  corrections annoncées à la fin de la génération). La vérification couvre aussi les parts des camemberts, les textes des schémas sur
-  mesure, les années des graphiques, la longueur des barres et les petits chiffres avec unité (« 7 % », « 3× »).
-  Un arrondi honnête (« 1,23 M€ » pour 1 234 567 €) n'est plus signalé. L'IA a pour consigne de ne calculer
-  aucun chiffre nouveau (total, écart, évolution en %).
 
 ## [0.3.0] — 2026-12-21
 

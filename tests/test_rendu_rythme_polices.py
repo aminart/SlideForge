@@ -68,6 +68,30 @@ def test_deck_reduit_le_texte_trop_long():
     assert ".slide.is-measuring" in html
 
 
+def test_deck_garde_le_texte_dans_les_blocs():
+    """Contenu centré qui déborde des deux côtés, chiffre plus large que la jauge, libellés de schéma longs :
+    le texte est réduit ou coupé en lignes, jamais tronqué ni sorti de son bloc."""
+    html = client.post(
+        "/api/render",
+        json={
+            "title": "Fit",
+            "slides": [
+                {
+                    "layout": "split_visual",
+                    "theme": "dark",
+                    "headline": "Un schéma aux libellés longs",
+                    "diagram_code": "flowchart LR\n  A[Collecte des données terrain] --> B[Décision d'approvisionnement]",
+                },
+                {"layout": "donut_metric", "theme": "light", "headline": "Jauge", "stat": "78,54 %", "target_percent": 78.54},
+            ],
+        },
+    ).text
+    assert "function horsZoneSure" in html and "|| horsZoneSure(node)" in html
+    assert "function ajusterChiffreJauge" in html
+    assert "function texteSvgAjuste" in html
+    assert ".slice(0, 14)" not in html and ".slice(0, 15)" not in html and ".slice(0, 32)" not in html
+
+
 def test_theme_dominant_ponctue_par_les_slides_fortes():
     layouts = ["hero_title", "contrast", "big_stat", "takeaway", "quote", "contrast", "takeaway"]
     slides = [

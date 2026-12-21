@@ -57,6 +57,10 @@ export const LAYOUTS: { value: SlideLayout; label: string }[] = [
   { value: "scale_bars", label: "Scale Bars · Comparaison barres" },
   { value: "donut_metric", label: "Donut Metric · Jauge %" },
   { value: "sparkline_trend", label: "Sparkline · Courbe tendance" },
+  { value: "column_chart", label: "Column Chart · Colonnes comparées" },
+  { value: "versus", label: "Versus · Face-à-face" },
+  { value: "stacked_share", label: "Stacked Share · Répartition" },
+  { value: "comparison_table", label: "Comparison Table · Tableau comparatif" },
   { value: "custom_visual", label: "Custom Visual · Schéma SVG libre" },
   { value: "contrast", label: "Contrast · Avant / Après" },
   { value: "three_pillars", label: "Three Pillars · 3 piliers" },
@@ -67,7 +71,15 @@ export const LAYOUTS: { value: SlideLayout; label: string }[] = [
   { value: "takeaway", label: "Takeaway · Conclusion" },
 ];
 
-export const LAYOUTS_CHART: SlideLayout[] = ["scale_bars", "donut_metric", "sparkline_trend"];
+export const LAYOUTS_CHART: SlideLayout[] = [
+  "scale_bars",
+  "donut_metric",
+  "sparkline_trend",
+  "column_chart",
+  "versus",
+  "stacked_share",
+  "comparison_table",
+];
 
 export const AUDIENCES: { value: AudiencePreset; label: string; detail: string }[] = [
   { value: "direction", label: "Direction", detail: "Très synthétique, ROI & décisions" },
@@ -310,8 +322,9 @@ export const imprimerHtmlEnPdf = (html: string) => {
   iframe.srcdoc = html;
 };
 
+/** Premier chiffre écrit sur la slide (vide s'il n'y en a pas : jamais de chiffre d'exemple). */
 export const extraireStatAutomatique = (slide: Slide): string => {
   const source = [slide.headline, ...slide.body_items].join(" ");
   const match = source.match(/[-+]?\d+(?:[.,]\d+)?\s?(?:%|×|x|€|k€|M€|min|h|j)?/i);
-  return match ? match[0].trim() : "100 %";
+  return match ? match[0].trim() : "";
 };

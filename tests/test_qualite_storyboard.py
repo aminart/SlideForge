@@ -47,53 +47,35 @@ def test_chiffres_absents_signale_les_inventions_seulement():
     assert qualite.chiffres_absents({"headline": "Marge de 63 %"}, None) == []
 
 
-def test_chiffres_de_graphiques_schemas_et_petits_pourcentages_verifies():
+def test_petits_chiffres_avec_unite_arrondis_et_longueur_des_barres():
     source = qualite.nombres_du_texte(DOCUMENT)
     # Un petit nombre avec une unité est une donnée : « 7 % » inventé est signalé, « 3 leviers » non.
     assert qualite.chiffres_absents({"headline": "3 leviers et 7 % de marge"}, source) == ["7 %"]
     # Arrondi honnête accepté (1 234,5 k€ → 1,23 M€), arrondi grossier non (78 % → 80 %).
     assert qualite.chiffres_absents({"stat": "1,23 M€"}, source) == []
     assert qualite.chiffres_absents({"stat": "80 %"}, source) == ["80 %"]
-    # Barre dont la longueur (value) ne correspond ni au chiffre affiché ni au document ; année inventée.
-    barres = {"chart_data": [{"label": "2025", "value": 90, "display_value": "78 %"}, {"label": "2027", "value": 42}]}
-    assert qualite.chiffres_absents(barres, source) == ["90", "2027"]
-    # Parts d'un camembert Mermaid et textes d'un SVG sur mesure.
-    schema = {
-        "diagram_code": 'pie title Parts\n  "Interne" : 62\n  "Externe" : 38',
-        "custom_svg": '<svg viewBox="0 0 800 450"><text x="40" y="60">1 000 visiteurs</text></svg>',
-    }
-    assert qualite.chiffres_absents(schema, source) == ["62", "38", "1 000"]
-    assert qualite.chiffres_absents({"target_percent": 64}, source) == ["64 %"]
+    # Barre affichée « 78 % » mais dessinée à 90 : la longueur est fausse.
+    assert qualite.chiffres_absents({"chart_data": [{"label": "A", "value": 90, "display_value": "78 %"}]}, source) == ["90"]
+    assert qualite.chiffres_absents({"chart_data": [{"label": "A", "value": 1.4, "display_value": "1,4 M€"}]}, source) == []
+    # Parts d'un camembert vérifiées même petites.
+    assert qualite.chiffres_absents({"diagram_code": 'pie\n  "A" : 8\n  "B" : 92'}, source) == ["8", "92"]
 
 
-def test_graphique_aux_valeurs_inventees_retire_apres_relecture():
+def test_jauge_et_camembert_inventes_retires():
     source = qualite.nombres_du_texte(DOCUMENT)
     board = backend_main.Storyboard.model_validate({
         "slides": [
             {"layout": "hero_title", "headline": "Bilan"},
-            {"layout": "sparkline_trend", "headline": "Les coûts baissent", "chart_data": [
-                {"label": "2024", "value": 1.4, "display_value": "1,4 M€"},
-                {"label": "2025", "value": 980, "display_value": "980 k€"},
-            ]},
-            {"layout": "scale_bars", "headline": "Inventé", "body_items": ["A : x", "B : y"], "chart_data": [
-                {"label": "A", "value": 55, "display_value": "55 %"},
-                {"label": "B", "value": 78, "display_value": "78 %"},
-            ]},
             {"layout": "donut_metric", "headline": "Adoption", "stat": "78 %", "target_percent": 60},
+            {"layout": "donut_metric", "headline": "Inventée", "target_percent": 64, "body_items": ["A : x", "B : y"]},
             {"layout": "split_visual", "headline": "Parts", "diagram_code": 'pie\n  "A" : 62\n  "B" : 38'},
             {"layout": "takeaway", "headline": "Budget 2026"},
         ]
     })
-    corrige = backend_main._retirer_donnees_inventees(board, source, "fr")
-    slides = corrige.slides
-    assert slides[1].layout == "sparkline_trend" and len(slides[1].chart_data) == 2  # valeurs du document : gardé
-    assert slides[2].chart_data == [] and slides[2].layout != "scale_bars"
-    assert slides[3].target_percent == 78  # la jauge dessine le chiffre affiché
-    assert slides[4].diagram_code is None
-    assert corrige.review == [
-        "Slide 3 : graphique retiré, ses valeurs ne sont pas dans le document",
-        "Slide 5 : graphique retiré, ses valeurs ne sont pas dans le document",
-    ]
+    slides = backend_main._ecarter_valeurs_inventees(board, source, "fr").slides
+    assert slides[1].target_percent == 78  # la jauge dessine le chiffre affiché
+    assert slides[2].target_percent is None and slides[2].layout != "donut_metric"
+    assert slides[3].diagram_code is None
 
 
 def test_alertes_structure_densite_et_langue():

@@ -11,6 +11,49 @@ const escXml = (str: string): string =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
+// Libellé de schéma qui tient dans sa boîte : coupé en lignes, puis réduit si besoin, jamais tronqué.
+// La largeur des lettres est estimée (0,6 em en gras), le SVG étant écrit avant d'être affiché.
+// Même calcul que texteSvgAjuste dans backend/templates/deck.html.
+function texteSvgAjuste(
+  x: number,
+  yCentre: number,
+  label: string,
+  largeurMax: number,
+  hauteurMax: number,
+  taille: number,
+  attributs: string,
+  ancre: "middle" | "start" = "middle",
+): string {
+  const mots = String(label || "").split(/\s+/).filter(Boolean);
+  if (!mots.length) return "";
+  let lignes = [mots.join(" ")];
+  let corps = taille;
+  for (; corps >= 9; corps -= 1) {
+    const parLigne = Math.max(1, Math.floor(largeurMax / (corps * 0.6)));
+    if (mots.some((m) => m.length > parLigne)) continue;
+    lignes = [];
+    let courante = "";
+    for (const m of mots) {
+      const essai = courante ? `${courante} ${m}` : m;
+      if (essai.length > parLigne && courante) {
+        lignes.push(courante);
+        courante = m;
+      } else {
+        courante = essai;
+      }
+    }
+    if (courante) lignes.push(courante);
+    if (lignes.length * corps * 1.2 <= hauteurMax) break;
+  }
+  corps = Math.max(9, corps);
+  const interligne = corps * 1.2;
+  const y0 = yCentre - ((lignes.length - 1) * interligne) / 2 + corps * 0.35;
+  const tspans = lignes
+    .map((l, i) => `<tspan x="${x}" y="${(y0 + i * interligne).toFixed(1)}">${escXml(l)}</tspan>`)
+    .join("");
+  return `<text x="${x}" text-anchor="${ancre}" font-size="${corps}" ${attributs}>${tspans}</text>`;
+}
+
 export function renderMermaidToSvg(rawCode: string): string {
   const lines = rawCode
     .split(/\r?\n/)
@@ -54,7 +97,7 @@ export function renderMermaidToSvg(rawCode: string): string {
       paths += `<path d="M ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2} L ${ix1} ${iy1} A ${ir} ${ir} 0 ${large} 0 ${ix2} ${iy2} Z" fill="${col}" opacity="${idx === 0 ? "0.95" : "0.78"}" stroke="rgba(10,15,31,0.35)" stroke-width="3"/>`;
       const ly = 115 + idx * 44;
       legend += `<rect x="366" y="${ly - 13}" width="16" height="16" rx="4" fill="${col}"/>`;
-      legend += `<text x="392" y="${ly}" fill="var(--s-ink)" font-family="inherit" font-size="18" font-weight="600">${escXml(s.label)}</text>`;
+      legend += texteSvgAjuste(392, ly - 6, s.label, 220, 22, 18, 'fill="var(--s-ink)" font-family="inherit" font-weight="600"', "start");
       legend += `<text x="392" y="${ly + 20}" fill="var(--s-ink-muted)" font-family="monospace" font-size="14">${Math.round(frac * 100)} %</text>`;
       angle = nextAngle;
     });
@@ -100,7 +143,7 @@ export function renderMermaidToSvg(rawCode: string): string {
       xs[a] = cx;
       body += `<line x1="${cx}" y1="74" x2="${cx}" y2="${H - 26}" stroke="var(--s-border)" stroke-width="2" stroke-dasharray="6 6"/>`;
       body += `<rect x="${cx - 66}" y="22" width="132" height="44" rx="12" fill="var(--s-surface)" stroke="var(--s-accent)" stroke-width="2"/>`;
-      body += `<text x="${cx}" y="49" text-anchor="middle" fill="var(--s-ink)" font-family="inherit" font-size="16" font-weight="700">${escXml(a.slice(0, 15))}</text>`;
+      body += texteSvgAjuste(cx, 44, a, 120, 40, 16, 'fill="var(--s-ink)" font-family="inherit" font-weight="700"');
     });
     msgs.forEach((m, i) => {
       const y = 114 + i * 62;
@@ -108,7 +151,7 @@ export function renderMermaidToSvg(rawCode: string): string {
       const x2 = xs[m.to];
       const mid = (x1 + x2) / 2;
       body += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="var(--s-accent)" stroke-width="2.6"${m.dashed ? ' stroke-dasharray="6 5"' : ""} marker-end="url(#sfPrevArr)"/>`;
-      body += `<text x="${mid}" y="${y - 10}" text-anchor="middle" fill="var(--s-ink-body)" font-family="inherit" font-size="17" font-weight="600">${escXml(m.label.slice(0, 32))}</text>`;
+      body += texteSvgAjuste(mid, y - 20, m.label, Math.max(120, Math.abs(x2 - x1) - 12), 30, 17, 'fill="var(--s-ink-body)" font-family="inherit" font-weight="600"');
     });
     return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
   }
@@ -216,7 +259,7 @@ export function renderMermaidToSvg(rawCode: string): string {
     svg += `<path d="${d}" fill="none" stroke="var(--s-accent)" stroke-width="2.8" marker-end="url(#sfPrevFlow)"/>`;
     if (e.label) {
       svg += `<rect x="${mx - 44}" y="${my - 15}" width="88" height="26" rx="8" fill="var(--s-surface-strong)"/>`;
-      svg += `<text x="${mx}" y="${my + 3}" text-anchor="middle" fill="var(--s-accent-ink)" font-family="inherit" font-size="15" font-weight="700">${escXml(e.label.slice(0, 14))}</text>`;
+      svg += texteSvgAjuste(mx, my - 2, e.label, 80, 24, 15, 'fill="var(--s-accent-ink)" font-family="inherit" font-weight="700"');
     }
   });
 
@@ -226,20 +269,7 @@ export function renderMermaidToSvg(rawCode: string): string {
     const isAccent = idx === order.length - 1;
     const rx = n.shape === "pill" ? nodeH / 2 : 16;
     svg += `<rect x="${p.x - nodeW / 2}" y="${p.y - nodeH / 2}" width="${nodeW}" height="${nodeH}" rx="${rx}" fill="${isAccent ? "var(--s-accent-soft)" : "var(--s-surface)"}" stroke="${isAccent ? "var(--s-accent)" : "var(--s-border)"}" stroke-width="${isAccent ? "2.5" : "2"}"/>`;
-    const words = n.label.split(/\s+/);
-    let l1 = n.label;
-    let l2 = "";
-    if (n.label.length > 16 && words.length > 1) {
-      const half = Math.ceil(words.length / 2);
-      l1 = words.slice(0, half).join(" ");
-      l2 = words.slice(half).join(" ");
-    }
-    if (l2) {
-      svg += `<text x="${p.x}" y="${p.y - 6}" text-anchor="middle" fill="var(--s-ink)" font-family="inherit" font-size="17" font-weight="700">${escXml(l1)}</text>`;
-      svg += `<text x="${p.x}" y="${p.y + 17}" text-anchor="middle" fill="var(--s-ink)" font-family="inherit" font-size="17" font-weight="700">${escXml(l2)}</text>`;
-    } else {
-      svg += `<text x="${p.x}" y="${p.y + 6}" text-anchor="middle" fill="var(--s-ink)" font-family="inherit" font-size="18" font-weight="700">${escXml(l1)}</text>`;
-    }
+    svg += texteSvgAjuste(p.x, p.y, n.label, nodeW - 16, nodeH - 10, 18, 'fill="var(--s-ink)" font-family="inherit" font-weight="700"');
   });
   return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}</svg>`;
 }
