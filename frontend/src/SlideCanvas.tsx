@@ -1,6 +1,8 @@
 import DOMPurify from "dompurify";
 import React from "react";
 import { useLang } from "./i18n";
+import { GraphiqueComparaison, LAYOUTS_COMPARAISON, PasDeDonnees } from "./GraphiquesComparaison";
+import { ajusterTexteSlide } from "./ajusterTexte";
 import { renderMermaidToSvg } from "./mermaidSvg";
 
 export type SlideLayout =
@@ -16,7 +18,11 @@ export type SlideLayout =
   | "scale_bars"
   | "donut_metric"
   | "sparkline_trend"
-  | "custom_visual";
+  | "custom_visual"
+  | "column_chart"
+  | "versus"
+  | "stacked_share"
+  | "comparison_table";
 
 export type SlideTheme = "dark" | "light";
 export type DeckStyle = "midnight" | "editorial" | "emerald" | "cyber" | "monochrome" | "corporate";
@@ -59,6 +65,16 @@ export interface ChartDataItem {
   value: number;
   display_value: string;
   highlight: boolean;
+  // Seconde série (column_chart) : la même catégorie à une autre date, pour un autre groupe…
+  compare_value?: number | null;
+  compare_display_value?: string;
+}
+
+/** Tableau comparatif : columns[0] nomme les critères, les colonnes suivantes sont les options. */
+export interface TableData {
+  columns: string[];
+  rows: string[][];
+  highlight_column?: number | null;
 }
 
 export interface Slide {
@@ -75,6 +91,8 @@ export interface Slide {
   custom_svg?: string | null;
   image_prompt?: string | null;
   chart_data?: ChartDataItem[];
+  series_labels?: string[];
+  table_data?: TableData | null;
   target_percent?: number | null;
   is_appendix?: boolean;
   speaker_notes: string;
@@ -166,8 +184,9 @@ const AutoText: React.FC<{
   className?: string;
   ariaLabel: string;
   readOnly?: boolean;
+  style?: React.CSSProperties;
   onChange: (val: string) => void;
-}> = ({ value, placeholder, className = "", ariaLabel, readOnly = false, onChange }) => {
+}> = ({ value, placeholder, className = "", ariaLabel, readOnly = false, style, onChange }) => {
   const ref = React.useRef<HTMLTextAreaElement | null>(null);
 
   React.useLayoutEffect(() => {
@@ -187,6 +206,7 @@ const AutoText: React.FC<{
       rows={1}
       aria-label={ariaLabel}
       className={`sf-edit ${className}`}
+      style={style}
       value={value}
       placeholder={placeholder}
       onClick={(e) => e.stopPropagation()}
@@ -214,16 +234,25 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   const [scale, setScale] = React.useState(0.5);
   const [glisserImage, setGlisserImage] = React.useState(false);
 
+  // Texte trop long : réduit jusqu'à tenir dans la slide, comme à l'export. L'alerte ne reste que si même
+  // réduit au plus petit, le texte déborde encore.
+  const signalerDebordement = React.useRef(onOverflowChange);
+  signalerDebordement.current = onOverflowChange;
   React.useLayoutEffect(() => {
-    if (!onOverflowChange) return;
     const el = slideSectionRef.current;
     if (!el) return;
-    const raf = requestAnimationFrame(() => {
-      const deborde = el.scrollHeight > el.clientHeight + 8 || el.scrollWidth > el.clientWidth + 8;
-      onOverflowChange(deborde);
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [slide, onOverflowChange]);
+    let annule = false;
+    const ajuster = () => {
+      if (annule) return;
+      const deborde = ajusterTexteSlide(el);
+      signalerDebordement.current?.(deborde);
+    };
+    ajuster();
+    document.fonts?.ready.then(ajuster).catch(() => undefined);
+    return () => {
+      annule = true;
+    };
+  }, [slide, deckStyle, customAccent, customTheme]);
 
   React.useEffect(() => {
     const node = wrapperRef.current;
@@ -304,7 +333,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             placeholder={c.kickerPh}
             onClick={(e) => e.stopPropagation()}
             onChange={(e) => update({ kicker: e.target.value })}
-            style={{ width: `${Math.max(9, (slide.kicker || c.kickerPh).length + 2)}ch` }}
+            // Capitales espacées : plus larges que le « ch » (largeur du zéro), d'où le facteur 1,25.
+            style={{ width: `min(${(Math.max(7, (slide.kicker || c.kickerPh).length) * 1.25 + 2).toFixed(1)}ch, 900px)` }}
           />
         ) : (
           <span>{slide.kicker}</span>
@@ -464,15 +494,13 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 {slide.body_items.map((item, idx) => (
                   <div key={idx} className="sf-stat-note sf-item-wrap">
                     {editable ? (
-                      <input
-                        type="text"
-                        aria-label={`Source ${idx + 1}`}
-                        className="sf-edit sf-edit-inline"
+                      <AutoText
+                        ariaLabel={`Source ${idx + 1}`}
+                        className="sf-edit-inline"
                         value={item}
                         placeholder={c.statNotePh}
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => updateItem(idx, e.target.value)}
-                        style={{ width: `${Math.max(10, item.length + 2)}ch` }}
+                        onChange={(v) => updateItem(idx, v)}
+                        style={{ width: `min(${Math.max(10, item.length + 2)}ch, 880px)` }}
                       />
                     ) : (
                       <span>{item}</span>
@@ -951,15 +979,13 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 {slide.body_items.map((item, idx) => (
                   <div key={idx} className="sf-takeaway-pill sf-item-wrap">
                     {editable ? (
-                      <input
-                        type="text"
-                        aria-label={`${c.takeawayItemPh} ${idx + 1}`}
-                        className="sf-edit sf-edit-inline"
+                      <AutoText
+                        ariaLabel={`${c.takeawayItemPh} ${idx + 1}`}
+                        className="sf-edit-inline"
                         value={item}
                         placeholder={c.takeawayItemPh}
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => updateItem(idx, e.target.value)}
-                        style={{ width: `${Math.max(12, item.length + 2)}ch` }}
+                        onChange={(v) => updateItem(idx, v)}
+                        style={{ width: `min(${Math.max(12, item.length + 2)}ch, 880px)` }}
                       />
                     ) : (
                       <span>{item}</span>
@@ -996,14 +1022,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
 
           {/* ==================== 10. scale_bars ==================== */}
           {slide.layout === "scale_bars" && (() => {
-            const rows: ChartDataItem[] =
-              slide.chart_data && slide.chart_data.length > 0
-                ? slide.chart_data.slice(0, 6)
-                : [
-                    { label: "Option A", value: 42, display_value: "42", highlight: false },
-                    { label: "Option B", value: 68, display_value: "68", highlight: false },
-                    { label: lang === "en" ? "Target" : "Cible", value: 95, display_value: "95", highlight: true },
-                  ];
+            const rows: ChartDataItem[] = (slide.chart_data ?? []).slice(0, 6);
             const maxVal = Math.max(...rows.map((r) => Math.abs(r.value)), 1);
             return (
               <>
@@ -1016,6 +1035,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                   readOnly={!editable}
                   onChange={(v) => update({ headline: v })}
                 />
+                {rows.length === 0 && <PasDeDonnees />}
                 <div className="sf-bars-list">
                   {rows.map((row, idx) => {
                     const pct = Math.max(4, Math.min(100, (Math.abs(row.value) / maxVal) * 100));
@@ -1038,11 +1058,11 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
 
           {/* ==================== 11. donut_metric ==================== */}
           {slide.layout === "donut_metric" && (() => {
-            const pct = Math.max(0, Math.min(100, slide.target_percent ?? 75));
+            const pct = Math.max(0, Math.min(100, slide.target_percent ?? 0));
             const r = 124;
             const circ = 2 * Math.PI * r;
             const offset = circ * (1 - pct / 100);
-            const statAffiche = slide.stat ?? `${Math.round(pct)} %`;
+            const statAffiche = slide.stat ?? (slide.target_percent != null ? `${Math.round(pct)} %` : "");
             return (
               <div className="sf-donut-grid">
                 <div className="sf-donut-stage">
@@ -1064,6 +1084,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                         aria-label="Pourcentage affiché"
                         className="sf-edit sf-donut-stat"
                         value={statAffiche}
+                        placeholder="—"
                         onClick={(e) => e.stopPropagation()}
                         onChange={(e) => {
                           const txt = e.target.value;
@@ -1075,7 +1096,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                         }}
                       />
                     ) : (
-                      <div className="sf-donut-stat">{statAffiche}</div>
+                      <div className="sf-donut-stat">{statAffiche || "—"}</div>
                     )}
                   </div>
                 </div>
@@ -1123,15 +1144,23 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
 
           {/* ==================== 12. sparkline_trend ==================== */}
           {slide.layout === "sparkline_trend" && (() => {
-            const ptsSource: ChartDataItem[] =
-              slide.chart_data && slide.chart_data.length >= 2
-                ? slide.chart_data.slice(0, 8)
-                : [
-                    { label: "T1", value: 24, display_value: "24", highlight: false },
-                    { label: "T2", value: 38, display_value: "38", highlight: false },
-                    { label: "T3", value: 52, display_value: "52", highlight: false },
-                    { label: "T4", value: 86, display_value: "86", highlight: true },
-                  ];
+            const ptsSource: ChartDataItem[] = (slide.chart_data ?? []).slice(0, 8);
+            if (ptsSource.length < 2) {
+              return (
+                <>
+                  {renderKicker()}
+                  <AutoText
+                    className="sf-headline"
+                    ariaLabel={c.sparkHeadlinePh}
+                    value={slide.headline}
+                    placeholder={c.sparkHeadlinePh}
+                    readOnly={!editable}
+                    onChange={(v) => update({ headline: v })}
+                  />
+                  <PasDeDonnees />
+                </>
+              );
+            }
             const w = 1040;
             const h = 310;
             const padL = 58;
@@ -1220,6 +1249,22 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               </>
             );
           })()}
+
+          {/* ==================== 14 à 17. Comparaisons ==================== */}
+          {(LAYOUTS_COMPARAISON as readonly SlideLayout[]).includes(slide.layout) && (
+            <>
+              {renderKicker()}
+              <AutoText
+                className="sf-headline"
+                ariaLabel={c.compareHeadlinePh}
+                value={slide.headline}
+                placeholder={c.compareHeadlinePh}
+                readOnly={!editable}
+                onChange={(v) => update({ headline: v })}
+              />
+              <GraphiqueComparaison slide={slide} />
+            </>
+          )}
 
           {/* ==================== 13. custom_visual ==================== */}
           {slide.layout === "custom_visual" && (
