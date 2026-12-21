@@ -1027,6 +1027,8 @@
       pointer-events: none;
     }
     .donut-center-stat {
+      /* Sur une ligne, dans le cercle : réduit par le script si le chiffre est plus large que l'anneau. */
+      white-space: nowrap;
       font-size: 74px;
       font-weight: 900;
       line-height: 1;
@@ -1963,6 +1965,34 @@
           .replace(/"/g, "&quot;");
       }
 
+      // Libellé de schéma qui tient dans sa boîte : coupé en lignes, puis réduit si besoin, jamais tronqué.
+      // La largeur des lettres est estimée (0,6 em en gras), le SVG étant écrit avant d'être affiché.
+      function texteSvgAjuste(x, yCentre, label, largeurMax, hauteurMax, taille, attributs, ancre) {
+        const mots = String(label || "").split(/\s+/).filter(Boolean);
+        if (!mots.length) return "";
+        let lignes = [mots.join(" ")];
+        let corps = taille;
+        for (; corps >= 9; corps -= 1) {
+          const parLigne = Math.max(1, Math.floor(largeurMax / (corps * 0.6)));
+          if (mots.some(function (m) { return m.length > parLigne; })) continue;
+          lignes = [];
+          let courante = "";
+          mots.forEach(function (m) {
+            const essai = courante ? courante + " " + m : m;
+            if (essai.length > parLigne && courante) { lignes.push(courante); courante = m; } else { courante = essai; }
+          });
+          if (courante) lignes.push(courante);
+          if (lignes.length * corps * 1.2 <= hauteurMax) break;
+        }
+        corps = Math.max(9, corps);
+        const interligne = corps * 1.2;
+        const y0 = yCentre - ((lignes.length - 1) * interligne) / 2 + corps * 0.35;
+        return '<text x="' + x + '" text-anchor="' + (ancre || "middle") + '" font-size="' + corps + '" ' + attributs + '>' +
+          lignes.map(function (l, i) {
+            return '<tspan x="' + x + '" y="' + (y0 + i * interligne).toFixed(1) + '">' + escXml(l) + '</tspan>';
+          }).join("") + '</text>';
+      }
+
       function renderMermaidToSvg(rawCode) {
         const lines = String(rawCode || "")
           .split(/\r?\n/)
@@ -2001,7 +2031,7 @@
               ' Z" fill="' + col + '" opacity="' + (idx === 0 ? "0.95" : "0.78") + '" stroke="var(--s-bg, #0A0F1F)" stroke-width="3"/>';
             const ly = 115 + idx * 44;
             legend += '<rect x="366" y="' + (ly - 13) + '" width="16" height="16" rx="4" fill="' + col + '"/>' +
-              '<text x="392" y="' + ly + '" fill="var(--s-ink)" font-family="var(--font-sans)" font-size="18" font-weight="600">' + escXml(s.label) + '</text>' +
+              texteSvgAjuste(392, ly - 6, s.label, 220, 22, 18, 'fill="var(--s-ink)" font-family="var(--font-sans)" font-weight="600"', "start") +
               '<text x="392" y="' + (ly + 20) + '" fill="var(--s-ink-muted)" font-family="var(--font-mono)" font-size="14">' + Math.round(frac * 100) + ' %</text>';
             angle = nextAngle;
           });
@@ -2037,14 +2067,14 @@
             xs[a] = cx;
             body += '<line x1="' + cx + '" y1="74" x2="' + cx + '" y2="' + (H - 26) + '" stroke="var(--s-border)" stroke-width="2" stroke-dasharray="6 6"/>';
             body += '<rect x="' + (cx - 66) + '" y="22" width="132" height="44" rx="12" fill="var(--s-surface)" stroke="var(--s-accent)" stroke-width="2"/>';
-            body += '<text x="' + cx + '" y="49" text-anchor="middle" fill="var(--s-ink)" font-family="var(--font-sans)" font-size="16" font-weight="700">' + escXml(a.slice(0, 15)) + '</text>';
+            body += texteSvgAjuste(cx, 44, a, 120, 40, 16, 'fill="var(--s-ink)" font-family="var(--font-sans)" font-weight="700"');
           });
           msgs.forEach(function (m, i) {
             const y = 114 + i * 62;
             const x1 = xs[m.from], x2 = xs[m.to];
             const mid = (x1 + x2) / 2;
             body += '<line x1="' + x1 + '" y1="' + y + '" x2="' + x2 + '" y2="' + y + '" stroke="var(--s-accent)" stroke-width="2.6"' + (m.dashed ? ' stroke-dasharray="6 5"' : "") + ' marker-end="url(#sfArr)"/>';
-            body += '<text x="' + mid + '" y="' + (y - 10) + '" text-anchor="middle" fill="var(--s-ink-body)" font-family="var(--font-sans)" font-size="17" font-weight="600">' + escXml(m.label.slice(0, 32)) + '</text>';
+            body += texteSvgAjuste(mid, y - 20, m.label, Math.max(120, Math.abs(x2 - x1) - 12), 30, 17, 'fill="var(--s-ink-body)" font-family="var(--font-sans)" font-weight="600"');
           });
           return '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">' + body + '</svg>';
         }
@@ -2148,7 +2178,7 @@
           svg += '<path d="' + d + '" fill="none" stroke="var(--s-accent)" stroke-width="2.8" marker-end="url(#sfFlowArr)"/>';
           if (e.label) {
             svg += '<rect x="' + (mx - 44) + '" y="' + (my - 15) + '" width="88" height="26" rx="8" fill="var(--s-bg, #0A0F1F)"/>';
-            svg += '<text x="' + mx + '" y="' + (my + 3) + '" text-anchor="middle" fill="var(--s-accent-ink)" font-family="var(--font-sans)" font-size="15" font-weight="700">' + escXml(e.label.slice(0, 14)) + '</text>';
+            svg += texteSvgAjuste(mx, my - 2, e.label, 80, 24, 15, 'fill="var(--s-accent-ink)" font-family="var(--font-sans)" font-weight="700"');
           }
         });
 
@@ -2157,19 +2187,7 @@
           const isAccent = idx === order.length - 1;
           const rx = n.shape === "pill" ? nodeH / 2 : 16;
           svg += '<rect x="' + (p.x - nodeW / 2) + '" y="' + (p.y - nodeH / 2) + '" width="' + nodeW + '" height="' + nodeH + '" rx="' + rx + '" fill="' + (isAccent ? "var(--s-accent-soft)" : "var(--s-surface)") + '" stroke="' + (isAccent ? "var(--s-accent)" : "var(--s-border)") + '" stroke-width="' + (isAccent ? "2.5" : "2") + '"/>';
-          const words = n.label.split(/\s+/);
-          let l1 = n.label, l2 = "";
-          if (n.label.length > 16 && words.length > 1) {
-            const half = Math.ceil(words.length / 2);
-            l1 = words.slice(0, half).join(" ");
-            l2 = words.slice(half).join(" ");
-          }
-          if (l2) {
-            svg += '<text x="' + p.x + '" y="' + (p.y - 6) + '" text-anchor="middle" fill="var(--s-ink)" font-family="var(--font-sans)" font-size="17" font-weight="700">' + escXml(l1) + '</text>';
-            svg += '<text x="' + p.x + '" y="' + (p.y + 17) + '" text-anchor="middle" fill="var(--s-ink)" font-family="var(--font-sans)" font-size="17" font-weight="700">' + escXml(l2) + '</text>';
-          } else {
-            svg += '<text x="' + p.x + '" y="' + (p.y + 6) + '" text-anchor="middle" fill="var(--s-ink)" font-family="var(--font-sans)" font-size="18" font-weight="700">' + escXml(l1) + '</text>';
-          }
+          svg += texteSvgAjuste(p.x, p.y, n.label, nodeW - 16, nodeH - 10, 18, 'fill="var(--s-ink)" font-family="var(--font-sans)" font-weight="700"');
         });
         return '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">' + svg + '</svg>';
       }
@@ -2747,6 +2765,26 @@
       const FIT_LIGNES = ".headline, .quote-body, .stat-figure";
       const FIT_BOITES = ".interactive-card, .split-copy, .donut-copy";
 
+      // Zone sûre : le texte peut mordre sur la moitié des marges de la slide, jamais au-delà.
+      const FIT_ZONE = FIT_TITRES + ", " + FIT_TEXTES + ", .split-list, .donut-points, .scale-bar-row, .timeline-card, " +
+        ".pillar-card, .contrast-card, .takeaway-pills, .spark-panel, .diagram-stage, .custom-svg-wrap";
+
+      function horsZoneSure(node) {
+        const cadre = node.getBoundingClientRect();
+        if (!cadre.width) return false;
+        const echelle = cadre.width / node.offsetWidth;
+        const style = getComputedStyle(node);
+        const haut = cadre.top + (parseFloat(style.paddingTop) || 0) * 0.5 * echelle;
+        const bas = cadre.bottom - (parseFloat(style.paddingBottom) || 0) * 0.5 * echelle;
+        const gauche = cadre.left + (parseFloat(style.paddingLeft) || 0) * 0.5 * echelle;
+        const droite = cadre.right - (parseFloat(style.paddingRight) || 0) * 0.5 * echelle;
+        return Array.prototype.some.call(node.querySelectorAll(FIT_ZONE), function (el) {
+          const r = el.getBoundingClientRect();
+          if (!r.width && !r.height) return false;
+          return r.top < haut - 1 || r.bottom > bas + 1 || r.left < gauche - 1 || r.right > droite + 1;
+        });
+      }
+
       function slideDeborde(node) {
         node.classList.add("is-measuring");
         let deborde = node.scrollHeight > node.clientHeight + 2;
@@ -2758,7 +2796,23 @@
           });
         }
         node.classList.remove("is-measuring");
-        return deborde;
+        // Contenu centré : ce qui dépasse en hauteur déborde des deux côtés, en haut comme en bas.
+        return deborde || horsZoneSure(node);
+      }
+
+      // Chiffre de la jauge : il doit tenir sur une ligne à l'intérieur de l'anneau.
+      function ajusterChiffreJauge(node) {
+        node.querySelectorAll(".donut-center-stat").forEach(function (el) {
+          el.style.fontSize = "";
+          const anneau = el.closest(".donut-stage");
+          if (!anneau) return;
+          const place = anneau.offsetWidth * 0.66;
+          const largeur = el.scrollWidth;
+          if (largeur > place) {
+            const base = parseFloat(getComputedStyle(el).fontSize) || 74;
+            el.style.fontSize = Math.max(24, Math.floor(base * place / largeur)) + "px";
+          }
+        });
       }
 
       function reduireTexte(node, selecteur, echelle) {
@@ -2774,6 +2828,7 @@
           delete el.dataset.fitBase;
         });
         node.classList.remove("is-fitted");
+        ajusterChiffreJauge(node);
         if (!slideDeborde(node)) return;
         // D'abord les titres (jusqu'à 70 %), puis le texte courant, puis encore les titres (jusqu'à 55 %).
         const etapes = [[1, 0.92], [1, 0.84], [1, 0.76], [1, 0.7], [0.92, 0.7], [0.84, 0.66], [0.76, 0.62], [0.7, 0.58], [0.7, 0.55]];
