@@ -2,6 +2,13 @@
 
 ## [Non publié]
 
+### Corrigé
+
+- L'exe n'importait plus aucun document (Word, PowerPoint, PDF, Excel, Markdown) : « model dir not found at … ».
+  Le modèle de Magika, dont MarkItDown se sert pour reconnaître le type de fichier, est maintenant embarqué.
+- Les fichiers Markdown sont lus tels quels, sans passer par MarkItDown ; les fichiers `.txt` et `.markdown`
+  sont aussi acceptés.
+
 ## [0.2.0] — 2026-12-20
 
 ### Ajouté

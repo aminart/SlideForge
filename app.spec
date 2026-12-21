@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 sys.path.insert(0, os.path.join(SPECPATH, "backend"))
 from app_info import APP_NAME, EXE_NAME  # noqa: E402
@@ -40,6 +40,9 @@ a = Analysis(
         (os.path.join(SPECPATH, "backend", "templates"), "templates"),
         (os.path.join(SPECPATH, "backend", "fonts"), "fonts"),
         (os.path.join(SPECPATH, "VERSION"), "."),
+        # MarkItDown reconnaît le type de fichier avec Magika : sans son modèle (models/, config/), toute conversion
+        # échoue dans l'exe avec « model dir not found at … ».
+        *collect_data_files("magika"),
     ],
     hiddenimports=collect_submodules("uvicorn"),
     excludes=["tkinter", "matplotlib", "IPython"],
