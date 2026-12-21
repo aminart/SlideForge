@@ -2,6 +2,13 @@
 
 ## [Non publié]
 
+### Ajouté
+
+- Choix du modèle d'IA dans Préparer : la liste propose tous les modèles des connexions de Studio Dock (en ligne ou
+  sur cet ordinateur). Le choix est gardé pour les prochaines présentations (`reglages.json`) et sert aussi à
+  reformuler une slide ; « Celui de Studio Dock » revient au modèle attribué à l'app. Nouveau point d'accès
+  `PUT /api/ia/modele` ; `/api/ia` liste les modèles disponibles, jamais la clé.
+
 ## [0.3.0] — 2026-12-21
 
 ### Modifié
