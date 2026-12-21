@@ -2,6 +2,17 @@
 
 ## [Non publié]
 
+### Modifié
+
+- « Combien de temps ? » propose 15 min, 30 min, 45 min, 1 h ou « Autre » (durée libre de 1 à 180 minutes).
+  Le nombre de slides visé suit la durée (jusqu'à 25 slides) et la consigne de rythme envoyée à l'IA aussi.
+  Le choix 5 min disparaît (« Autre » le remplace).
+
+### Ajouté
+
+- Champ « Consigne supplémentaire » dans Préparer : l'IA la suit pour construire les slides (plan, slides et
+  relecture), sans rien inventer. Gardée dans l'historique et dans les projets enregistrés (`extra_instructions`).
+
 ## [0.2.0] — 2026-12-20
 
 ### Ajouté

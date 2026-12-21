@@ -1,5 +1,5 @@
 import React from "react";
-import { AUDIENCES, DUREES, STYLES_DECK } from "../outils";
+import { AUDIENCES, DUREE_MAX, DUREE_MIN, DUREES, SLIDES_MAX, SLIDES_MIN, STYLES_DECK } from "../outils";
 import { BarreChargement } from "../BarreChargement";
 import { Icone, MessagesAtelier } from "./Petits";
 import { type Atelier } from "./useAtelier";
@@ -26,6 +26,8 @@ export const EcranPreparer: React.FC<{ a: Atelier }> = ({ a }) => {
     setAudiencePreset,
     publicCible,
     setPublicCible,
+    consigneSupplementaire,
+    setConsigneSupplementaire,
     durationMinutes,
     includeAppendix,
     setIncludeAppendix,
@@ -57,6 +59,13 @@ export const EcranPreparer: React.FC<{ a: Atelier }> = ({ a }) => {
     ouvrirProjetJson,
     chargementActif,
   } = a;
+  const dureeProposee = DUREES.some((d) => d.value === durationMinutes);
+  const [dureeAutre, setDureeAutre] = React.useState(!dureeProposee);
+  const [saisieDuree, setSaisieDuree] = React.useState(String(durationMinutes));
+  React.useEffect(() => {
+    if (!dureeProposee) setDureeAutre(true);
+    setSaisieDuree(String(durationMinutes));
+  }, [durationMinutes, dureeProposee]);
   return (
     <section className="mx-auto flex w-full max-w-[640px] flex-col gap-8">
       <div className="nn-page-head">
@@ -202,14 +211,70 @@ export const EcranPreparer: React.FC<{ a: Atelier }> = ({ a }) => {
             <button
               key={d.value}
               type="button"
-              aria-pressed={durationMinutes === d.value}
-              onClick={() => choisirDuree(d.value)}
+              aria-pressed={!dureeAutre && durationMinutes === d.value}
+              onClick={() => {
+                setDureeAutre(false);
+                choisirDuree(d.value);
+              }}
             >
-              {t.durations[d.value].label}
+              {t.durations[d.value]}
             </button>
           ))}
+          <button
+            type="button"
+            aria-pressed={dureeAutre}
+            aria-controls="duree-libre"
+            onClick={() => setDureeAutre(true)}
+          >
+            {t.ui.customDuration}
+          </button>
         </div>
+        {dureeAutre && (
+          <div className="flex flex-wrap items-center gap-3">
+            <label htmlFor="duree-libre" className="text-sm font-medium text-ink">
+              {t.ui.customDurationLabel}
+            </label>
+            <input
+              id="duree-libre"
+              type="number"
+              inputMode="numeric"
+              min={DUREE_MIN}
+              max={DUREE_MAX}
+              step={1}
+              className="nn-input w-28"
+              aria-describedby="duree-libre-aide"
+              value={saisieDuree}
+              onChange={(e) => {
+                setSaisieDuree(e.target.value);
+                const minutes = Number(e.target.value);
+                if (Number.isInteger(minutes) && minutes >= DUREE_MIN && minutes <= DUREE_MAX) choisirDuree(minutes);
+              }}
+              onBlur={() => setSaisieDuree(String(durationMinutes))}
+            />
+            <span id="duree-libre-aide" className="text-[13px] text-ink-subtle">
+              {t.ui.customDurationHelp}
+            </span>
+          </div>
+        )}
         <span className="text-[13px] text-ink-subtle">{t.ui.aboutSlides(nbSlides)}</span>
+      </div>
+
+      <div className="flex flex-col gap-2.5">
+        <label htmlFor="consigne-supplementaire" className="text-[15px] font-bold text-ink">
+          {t.ui.extraInstructionsLabel}
+        </label>
+        <textarea
+          id="consigne-supplementaire"
+          className="nn-input min-h-[88px] py-2.5 text-[15px]"
+          maxLength={2000}
+          aria-describedby="consigne-supplementaire-aide"
+          placeholder={t.ui.extraInstructionsPlaceholder}
+          value={consigneSupplementaire}
+          onChange={(e) => setConsigneSupplementaire(e.target.value)}
+        />
+        <span id="consigne-supplementaire-aide" className="text-[13px] text-ink-subtle">
+          {t.ui.extraInstructionsHelp}
+        </span>
       </div>
 
       <div className="flex flex-col gap-4">
@@ -280,8 +345,8 @@ export const EcranPreparer: React.FC<{ a: Atelier }> = ({ a }) => {
               <input
                 id="nb-slides"
                 type="range"
-                min={4}
-                max={22}
+                min={SLIDES_MIN}
+                max={SLIDES_MAX}
                 value={nbSlides}
                 onChange={(e) => setNbSlides(Number(e.target.value))}
                 className="mt-3 w-full accent-primary"

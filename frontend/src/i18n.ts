@@ -51,11 +51,7 @@ export const DICT = {
       equipe: { label: "Équipe projet", detail: "Process, jalons & livrables" },
       client: { label: "Client", detail: "Bénéfices, preuves & réassurance" },
     },
-    durations: {
-      5: { label: "5 min", detail: "5–6 slides · rythmé" },
-      15: { label: "15 min", detail: "10–12 slides · équilibré" },
-      30: { label: "30 min", detail: "16–20 slides · approfondi" },
-    },
+    durations: { 15: "15 min", 30: "30 min", 45: "45 min", 60: "1 h" } as Record<number, string>,
     styles: {
       midnight: { label: "Tech Slate", description: "Bleu nuit profond & accent indigo/cyan" },
       editorial: { label: "Éditorial Crème", description: "Titres serif, papier ivoire & argile" },
@@ -92,6 +88,13 @@ export const DICT = {
       howLong: "Combien de temps ?",
       audiences: { direction: "Direction", equipe: "Équipe", client: "Client" } as Record<"direction" | "equipe" | "client", string>,
       aboutSlides: (n: number) => `Environ ${n} slides`,
+      customDuration: "Autre",
+      customDurationLabel: "Durée en minutes",
+      customDurationHelp: "De 1 à 180 minutes.",
+      extraInstructionsLabel: "Consigne supplémentaire (facultatif)",
+      extraInstructionsPlaceholder:
+        "Par exemple : commencer par une anecdote client, insister sur le budget, finir sur trois décisions à prendre.",
+      extraInstructionsHelp: "L'IA la suit pour construire les slides, sans rien inventer qui ne soit dans le document.",
       moreOptions: "Plus d'options",
       titleLabel: "Titre",
       audienceNoteLabel: "Précision sur le public",
@@ -462,11 +465,7 @@ export const DICT = {
       equipe: { label: "Project Team", detail: "Process, milestones & deliverables" },
       client: { label: "Client", detail: "Benefits, proof & reassurance" },
     },
-    durations: {
-      5: { label: "5 min", detail: "5–6 slides · punchy" },
-      15: { label: "15 min", detail: "10–12 slides · balanced" },
-      30: { label: "30 min", detail: "16–20 slides · deep-dive" },
-    },
+    durations: { 15: "15 min", 30: "30 min", 45: "45 min", 60: "1 hr" } as Record<number, string>,
     styles: {
       midnight: { label: "Tech Slate", description: "Deep midnight navy & indigo/cyan accent" },
       editorial: { label: "Editorial Cream", description: "Serif headlines, ivory paper & terracotta" },
@@ -503,6 +502,13 @@ export const DICT = {
       howLong: "How long?",
       audiences: { direction: "Executives", equipe: "Team", client: "Client" } as Record<"direction" | "equipe" | "client", string>,
       aboutSlides: (n: number) => `About ${n} slides`,
+      customDuration: "Other",
+      customDurationLabel: "Length in minutes",
+      customDurationHelp: "From 1 to 180 minutes.",
+      extraInstructionsLabel: "Extra instructions (optional)",
+      extraInstructionsPlaceholder:
+        "For example: open with a customer story, stress the budget, end with three decisions to make.",
+      extraInstructionsHelp: "The AI follows them to build the slides, without inventing anything that isn't in the document.",
       moreOptions: "More options",
       titleLabel: "Title",
       audienceNoteLabel: "About the audience",

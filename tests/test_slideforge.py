@@ -367,7 +367,7 @@ def test_storyboard_audience_duree_et_reformulation_slide(monkeypatch):
     )
     assert r_board.status_code == 200
     assert "Audience DIRECTION" in messages_captures[0]
-    assert "5 MINUTES" in messages_captures[0]
+    assert "5 MIN (environ 6 slides" in messages_captures[0]
 
     r_rewrite = client.post(
         "/api/slide/rewrite",

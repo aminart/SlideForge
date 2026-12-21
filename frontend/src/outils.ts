@@ -75,11 +75,36 @@ export const AUDIENCES: { value: AudiencePreset; label: string; detail: string }
   { value: "client", label: "Client", detail: "Bénéfices, preuves & réassurance" },
 ];
 
-export const DUREES: { value: DurationMinutes; label: string; slidesCible: number; detail: string }[] = [
-  { value: 5, label: "5 min", slidesCible: 6, detail: "5–6 slides · rythmé" },
-  { value: 15, label: "15 min", slidesCible: 11, detail: "10–12 slides · équilibré" },
-  { value: 30, label: "30 min", slidesCible: 18, detail: "16–20 slides · approfondi" },
+export const DUREES: { value: DurationMinutes; slidesCible: number }[] = [
+  { value: 15, slidesCible: 11 },
+  { value: 30, slidesCible: 18 },
+  { value: 45, slidesCible: 22 },
+  { value: 60, slidesCible: 25 },
 ];
+export const DUREE_MIN = 1;
+export const DUREE_MAX = 180;
+export const SLIDES_MIN = 4;
+export const SLIDES_MAX = 25;
+
+// Mêmes repères que le serveur (backend/main.py, slides_pour_duree) : (minutes, slides principales).
+const REPERES_DUREE: [number, number][] = [[1, 3], [5, 6], [15, 11], [30, 18], [45, 22], [60, 25]];
+
+export const dureeValide = (minutes: unknown): minutes is DurationMinutes =>
+  typeof minutes === "number" && Number.isInteger(minutes) && minutes >= DUREE_MIN && minutes <= DUREE_MAX;
+
+/** Nombre de slides principales visé pour un temps de parole (au-delà d'1 h : plafonné à SLIDES_MAX). */
+export const slidesPourDuree = (minutes: number): number => {
+  const dernier = REPERES_DUREE[REPERES_DUREE.length - 1];
+  if (minutes >= dernier[0]) return SLIDES_MAX;
+  for (let i = 0; i < REPERES_DUREE.length - 1; i++) {
+    const [m0, s0] = REPERES_DUREE[i];
+    const [m1, s1] = REPERES_DUREE[i + 1];
+    if (minutes >= m0 && minutes <= m1) {
+      return Math.max(SLIDES_MIN, Math.round(s0 + ((s1 - s0) * (minutes - m0)) / (m1 - m0)));
+    }
+  }
+  return SLIDES_MIN;
+};
 
 export const STYLES_DECK: { value: DeckStyle; label: string; description: string }[] = [
   { value: "midnight", label: "Tech Slate", description: "Bleu nuit profond & accent indigo/cyan" },

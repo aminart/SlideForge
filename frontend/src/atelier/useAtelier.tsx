@@ -6,7 +6,8 @@ import {
   nettoyerSlidesPourApi,
   lireCouleurPrimaireNightNavy,
   AUDIENCES,
-  DUREES,
+  dureeValide,
+  slidesPourDuree,
   STYLES_DECK,
   TRANSITIONS_DECK,
   creerThemeParDefaut,
@@ -66,6 +67,7 @@ export function useAtelier(props: AtelierProps) {
   const [titreSouhaite, setTitreSouhaite] = React.useState("");
   const [audiencePreset, setAudiencePreset] = React.useState<AudiencePreset>("direction");
   const [publicCible, setPublicCible] = React.useState("");
+  const [consigneSupplementaire, setConsigneSupplementaire] = React.useState("");
   const [durationMinutes, setDurationMinutes] = React.useState<DurationMinutes>(15);
   const [includeAppendix, setIncludeAppendix] = React.useState<boolean>(true);
   const [themeMode, setThemeMode] = React.useState<ThemeMode>("auto");
@@ -342,9 +344,9 @@ export function useAtelier(props: AtelierProps) {
   };
 
   const choisirDuree = (duree: DurationMinutes) => {
+    if (!dureeValide(duree)) return;
     setDurationMinutes(duree);
-    const cfg = DUREES.find((d) => d.value === duree);
-    if (cfg) setNbSlides(cfg.slidesCible);
+    setNbSlides(slidesPourDuree(duree));
   };
 
   const extraireFichier = async (fichier: File) => {
@@ -410,6 +412,7 @@ export function useAtelier(props: AtelierProps) {
           audience: publicCible.trim() || null,
           duration_minutes: durationMinutes,
           slide_count: nbSlides,
+          extra_instructions: consigneSupplementaire.trim(),
           include_appendix: includeAppendix,
           theme_mode: themeMode,
           language: lang,
@@ -519,6 +522,7 @@ export function useAtelier(props: AtelierProps) {
             progressive_reveal: progressiveReveal,
             audience_preset: audiencePreset,
             audience_note: publicCible,
+            extra_instructions: consigneSupplementaire,
             duration_minutes: durationMinutes,
             markdown,
             gallery: galerieImages,
@@ -548,6 +552,7 @@ export function useAtelier(props: AtelierProps) {
       progressiveReveal,
       audiencePreset,
       publicCible,
+      consigneSupplementaire,
       durationMinutes,
       markdown,
       galerieImages,
@@ -685,6 +690,7 @@ export function useAtelier(props: AtelierProps) {
       progressive_reveal: progressiveReveal,
       audience_preset: audiencePreset,
       audience_note: publicCible,
+      extra_instructions: consigneSupplementaire,
       duration_minutes: durationMinutes,
       markdown,
       gallery: galerieImages,
@@ -745,9 +751,8 @@ export function useAtelier(props: AtelierProps) {
         setAudiencePreset(donnees.audience_preset);
       }
       if (typeof donnees.audience_note === "string") setPublicCible(donnees.audience_note);
-      if (donnees.duration_minutes && DUREES.some((d) => d.value === donnees.duration_minutes)) {
-        setDurationMinutes(donnees.duration_minutes);
-      }
+      if (typeof donnees.extra_instructions === "string") setConsigneSupplementaire(donnees.extra_instructions);
+      if (dureeValide(donnees.duration_minutes)) setDurationMinutes(donnees.duration_minutes);
       if (typeof donnees.markdown === "string") setMarkdown(donnees.markdown);
       if (Array.isArray(donnees.gallery)) setGalerieImages(donnees.gallery);
 
@@ -980,9 +985,8 @@ export function useAtelier(props: AtelierProps) {
       setAudiencePreset(entry.audience_preset);
     }
     setPublicCible(entry.audience_note || "");
-    if (entry.duration_minutes && DUREES.some((d) => d.value === entry.duration_minutes)) {
-      setDurationMinutes(entry.duration_minutes as DurationMinutes);
-    }
+    setConsigneSupplementaire(entry.extra_instructions || "");
+    if (dureeValide(entry.duration_minutes)) setDurationMinutes(entry.duration_minutes);
     setMarkdown(entry.markdown || "");
     setGalerieImages(Array.isArray(entry.gallery) ? entry.gallery : []);
     setSlideActiveUid(board.slides[0]?._uid ?? null);
@@ -1270,6 +1274,8 @@ export function useAtelier(props: AtelierProps) {
     setAudiencePreset,
     publicCible,
     setPublicCible,
+    consigneSupplementaire,
+    setConsigneSupplementaire,
     durationMinutes,
     setDurationMinutes,
     includeAppendix,
