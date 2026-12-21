@@ -2,6 +2,15 @@
 
 ## [Non publié]
 
+### Corrigé
+
+- Texte qui sortait des blocs ou était coupé sur les slides générées. L'atelier réduit désormais le texte trop
+  long comme l'export (il ne faisait que le signaler), et les titres en cours d'édition ne sont plus écrasés à
+  quelques lignes. À l'export, un contenu centré qui débordait en haut et en bas est repéré et réduit.
+  Le chiffre de la jauge tient dans l'anneau, les libellés des schémas passent à la ligne ou rapetissent au lieu
+  d'être tronqués ou de sortir de leurs cases, et le surtitre, les sources et les messages de conclusion ne sont
+  plus coupés dans l'atelier.
+
 ## [0.3.0] — 2026-12-21
 
 ### Modifié

@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify";
 import React from "react";
 import { useLang } from "./i18n";
+import { ajusterTexteSlide } from "./ajusterTexte";
 import { renderMermaidToSvg } from "./mermaidSvg";
 
 export type SlideLayout =
@@ -166,8 +167,9 @@ const AutoText: React.FC<{
   className?: string;
   ariaLabel: string;
   readOnly?: boolean;
+  style?: React.CSSProperties;
   onChange: (val: string) => void;
-}> = ({ value, placeholder, className = "", ariaLabel, readOnly = false, onChange }) => {
+}> = ({ value, placeholder, className = "", ariaLabel, readOnly = false, style, onChange }) => {
   const ref = React.useRef<HTMLTextAreaElement | null>(null);
 
   React.useLayoutEffect(() => {
@@ -187,6 +189,7 @@ const AutoText: React.FC<{
       rows={1}
       aria-label={ariaLabel}
       className={`sf-edit ${className}`}
+      style={style}
       value={value}
       placeholder={placeholder}
       onClick={(e) => e.stopPropagation()}
@@ -214,16 +217,25 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   const [scale, setScale] = React.useState(0.5);
   const [glisserImage, setGlisserImage] = React.useState(false);
 
+  // Texte trop long : réduit jusqu'à tenir dans la slide, comme à l'export. L'alerte ne reste que si même
+  // réduit au plus petit, le texte déborde encore.
+  const signalerDebordement = React.useRef(onOverflowChange);
+  signalerDebordement.current = onOverflowChange;
   React.useLayoutEffect(() => {
-    if (!onOverflowChange) return;
     const el = slideSectionRef.current;
     if (!el) return;
-    const raf = requestAnimationFrame(() => {
-      const deborde = el.scrollHeight > el.clientHeight + 8 || el.scrollWidth > el.clientWidth + 8;
-      onOverflowChange(deborde);
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [slide, onOverflowChange]);
+    let annule = false;
+    const ajuster = () => {
+      if (annule) return;
+      const deborde = ajusterTexteSlide(el);
+      signalerDebordement.current?.(deborde);
+    };
+    ajuster();
+    document.fonts?.ready.then(ajuster).catch(() => undefined);
+    return () => {
+      annule = true;
+    };
+  }, [slide, deckStyle, customAccent, customTheme]);
 
   React.useEffect(() => {
     const node = wrapperRef.current;
@@ -304,7 +316,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             placeholder={c.kickerPh}
             onClick={(e) => e.stopPropagation()}
             onChange={(e) => update({ kicker: e.target.value })}
-            style={{ width: `${Math.max(9, (slide.kicker || c.kickerPh).length + 2)}ch` }}
+            // Capitales espacées : plus larges que le « ch » (largeur du zéro), d'où le facteur 1,25.
+            style={{ width: `min(${(Math.max(7, (slide.kicker || c.kickerPh).length) * 1.25 + 2).toFixed(1)}ch, 900px)` }}
           />
         ) : (
           <span>{slide.kicker}</span>
@@ -464,15 +477,13 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 {slide.body_items.map((item, idx) => (
                   <div key={idx} className="sf-stat-note sf-item-wrap">
                     {editable ? (
-                      <input
-                        type="text"
-                        aria-label={`Source ${idx + 1}`}
-                        className="sf-edit sf-edit-inline"
+                      <AutoText
+                        ariaLabel={`Source ${idx + 1}`}
+                        className="sf-edit-inline"
                         value={item}
                         placeholder={c.statNotePh}
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => updateItem(idx, e.target.value)}
-                        style={{ width: `${Math.max(10, item.length + 2)}ch` }}
+                        onChange={(v) => updateItem(idx, v)}
+                        style={{ width: `min(${Math.max(10, item.length + 2)}ch, 880px)` }}
                       />
                     ) : (
                       <span>{item}</span>
@@ -951,15 +962,13 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 {slide.body_items.map((item, idx) => (
                   <div key={idx} className="sf-takeaway-pill sf-item-wrap">
                     {editable ? (
-                      <input
-                        type="text"
-                        aria-label={`${c.takeawayItemPh} ${idx + 1}`}
-                        className="sf-edit sf-edit-inline"
+                      <AutoText
+                        ariaLabel={`${c.takeawayItemPh} ${idx + 1}`}
+                        className="sf-edit-inline"
                         value={item}
                         placeholder={c.takeawayItemPh}
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => updateItem(idx, e.target.value)}
-                        style={{ width: `${Math.max(12, item.length + 2)}ch` }}
+                        onChange={(v) => updateItem(idx, v)}
+                        style={{ width: `min(${Math.max(12, item.length + 2)}ch, 880px)` }}
                       />
                     ) : (
                       <span>{item}</span>
