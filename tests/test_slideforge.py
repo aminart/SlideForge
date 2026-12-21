@@ -30,6 +30,20 @@ def test_extract_markdown():
     assert data["words"] > 5
 
 
+def test_extract_texte_lu_tel_quel():
+    contenu = "\ufeffNotes de réunion\n\nLes délais baissent de 40 %.".encode("utf-8")
+    for nom in ("notes.txt", "notes.markdown"):
+        r = client.post("/api/extract", files={"file": (nom, contenu, "text/plain")})
+        assert r.status_code == 200, r.text
+        assert r.json()["markdown"].startswith("Notes de réunion")
+
+
+def test_exe_embarque_le_modele_magika():
+    """MarkItDown a besoin du modèle Magika : sans lui, l'exe répond « model dir not found at … » pour tout fichier."""
+    spec = (Path(__file__).resolve().parent.parent / "app.spec").read_text(encoding="utf-8")
+    assert 'collect_data_files("magika")' in spec
+
+
 def test_extract_refuse_format_inconnu_et_vide():
     r_bad = client.post("/api/extract", files={"file": ("notes.exe", b"abc", "application/octet-stream")})
     assert r_bad.status_code == 400

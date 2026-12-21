@@ -12,6 +12,12 @@
 
 - Champ « Consigne supplémentaire » dans Préparer : l'IA la suit pour construire les slides (plan, slides et
   relecture), sans rien inventer. Gardée dans l'historique et dans les projets enregistrés (`extra_instructions`).
+### Corrigé
+
+- L'exe n'importait plus aucun document (Word, PowerPoint, PDF, Excel, Markdown) : « model dir not found at … ».
+  Le modèle de Magika, dont MarkItDown se sert pour reconnaître le type de fichier, est maintenant embarqué.
+- Les fichiers Markdown sont lus tels quels, sans passer par MarkItDown ; les fichiers `.txt` et `.markdown`
+  sont aussi acceptés.
 
 ## [0.2.0] — 2026-12-20
 

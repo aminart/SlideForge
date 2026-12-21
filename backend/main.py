@@ -68,7 +68,8 @@ def ia() -> dict[str, object]:
 
 # --- SlideForge : schémas, extraction, storyboard IA et rendu HTML ---------------------------------------
 
-EXTENSIONS_AUTORISEES = {".pdf", ".docx", ".pptx", ".xlsx", ".md"}
+EXTENSIONS_AUTORISEES = {".pdf", ".docx", ".pptx", ".xlsx", ".md", ".markdown", ".txt"}
+EXTENSIONS_TEXTE = {".md", ".markdown", ".txt"}  # déjà du texte : lu tel quel, sans MarkItDown
 TAILLE_MAX_FICHIER = 25 * 1024 * 1024  # 25 Mo
 
 SlideLayout = Literal[
@@ -1494,7 +1495,7 @@ def _slug_fichier(titre: str) -> str:
 
 @app.post("/api/extract")
 async def extract_document(file: UploadFile = File(...)) -> dict[str, object]:
-    """Convertit un document uploadé (PDF, DOCX, PPTX, XLSX, MD) en Markdown via MarkItDown."""
+    """Convertit un document uploadé (PDF, DOCX, PPTX, XLSX) en Markdown via MarkItDown ; MD et TXT sont lus tels quels."""
     nom_fichier = Path(file.filename or "document").name
     extension = Path(nom_fichier).suffix.lower()
     if extension not in EXTENSIONS_AUTORISEES:
@@ -1516,12 +1517,11 @@ async def extract_document(file: UploadFile = File(...)) -> dict[str, object]:
             tmp.write(contenu)
             chemin_temp = tmp.name
 
-        convertisseur = MarkItDown()
-        resultat = convertisseur.convert(chemin_temp)
-        markdown = (resultat.text_content or "").strip()
-
-        if not markdown and extension == ".md":
-            markdown = contenu.decode("utf-8", errors="replace").strip()
+        if extension in EXTENSIONS_TEXTE:
+            markdown = contenu.decode("utf-8-sig", errors="replace").strip()
+        else:
+            resultat = MarkItDown().convert(chemin_temp)
+            markdown = (resultat.text_content or "").strip()
 
         if not markdown:
             raise HTTPException(

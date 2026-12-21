@@ -230,7 +230,7 @@ export const MODELES_MERMAID: { label: string; code: string }[] = [
   { label: "Répartition", code: 'pie title Impact estimé\n  "Temps gagné" : 62\n  "Temps restant" : 38' },
 ];
 
-export const EXTENSIONS_ACCEPTEES = ".pdf,.docx,.pptx,.xlsx,.md";
+export const EXTENSIONS_ACCEPTEES = ".pdf,.docx,.pptx,.xlsx,.md,.markdown,.txt";
 export const CHIP_BTN_CLASS =
   "nn-chip cursor-pointer border border-line bg-surface hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 
