@@ -1467,6 +1467,44 @@ MESSAGE_SANS_IA = (
 )
 
 
+# Délai d'attente des appels d'IA : il ne compte que les silences du fournisseur (aucun octet reçu),
+# pas la durée totale d'une génération. Un storyboard complet peut prendre plusieurs minutes.
+DELAI_IA = httpx.Timeout(connect=20.0, read=600.0, write=60.0, pool=20.0)
+
+
+def _texte_bloc(contenu: Any) -> str:
+    if isinstance(contenu, list):
+        return "".join(str(bloc.get("text", "")) for bloc in contenu if isinstance(bloc, dict))
+    return "" if contenu is None else str(contenu)
+
+
+def _lire_contenu_reponse(reponse: Any) -> str:
+    """Texte de la réponse du modèle, qu'elle arrive en flux (SSE) ou d'un bloc (JSON)."""
+    entetes = getattr(reponse, "headers", None) or {}
+    if "text/event-stream" not in str(entetes.get("content-type", "")).lower():
+        donnees = reponse.json()
+        return _texte_bloc(donnees["choices"][0]["message"]["content"])
+
+    morceaux: list[str] = []
+    for ligne in reponse.text.splitlines():
+        ligne = ligne.strip()
+        if not ligne.startswith("data:"):
+            continue  # commentaires de maintien (« : ping ») et lignes vides
+        donnee = ligne[5:].strip()
+        if not donnee or donnee == "[DONE]":
+            continue
+        evenement = json.loads(donnee)
+        if isinstance(evenement, dict) and evenement.get("error"):
+            raise ValueError("le fournisseur a signalé une erreur en cours de réponse")
+        for choix_flux in evenement.get("choices") or []:
+            delta = choix_flux.get("delta") or choix_flux.get("message") or {}
+            morceaux.append(_texte_bloc(delta.get("content")))
+    texte = "".join(morceaux)
+    if not texte.strip():
+        raise ValueError("réponse vide")
+    return texte
+
+
 def _appeler_ia_json(
     prompt_systeme: str,
     message_utilisateur: str,
@@ -1493,6 +1531,9 @@ def _appeler_ia_json(
         ],
         "temperature": temperature,
         "response_format": {"type": "json_object"},
+        # Réponse en flux : le fournisseur envoie le texte au fil de l'eau, donc un modèle lent
+        # mais actif n'atteint plus le délai d'attente (qui ne compte que les silences).
+        "stream": True,
     }
     if connexion.max_output_tokens > 0:
         corps["max_tokens"] = connexion.max_output_tokens
@@ -1500,13 +1541,16 @@ def _appeler_ia_json(
     verify: str | bool = connexion.ca_bundle if connexion.ca_bundle else True
 
     try:
-        with httpx.Client(timeout=120.0, verify=verify) as client_http:
+        with httpx.Client(timeout=DELAI_IA, verify=verify) as client_http:
             reponse = client_http.post(url, headers=entetes, json=corps)
             if reponse.status_code in {400, 422} and "response_format" in corps:
                 corps_sans_format = {k: v for k, v in corps.items() if k != "response_format"}
                 reponse = client_http.post(url, headers=entetes, json=corps_sans_format)
     except httpx.TimeoutException as exc:
-        raise HTTPException(status_code=504, detail="Le modèle d'IA a mis trop de temps à répondre.") from exc
+        raise HTTPException(status_code=504, detail=(
+            "Le modèle d'IA ne répond plus (aucune réponse depuis plusieurs minutes). "
+            "Réessayez, ou choisissez un modèle plus rapide dans Préparer."
+        )) from exc
     except httpx.HTTPError as exc:
         raise HTTPException(
             status_code=502,
@@ -1520,11 +1564,7 @@ def _appeler_ia_json(
         )
 
     try:
-        donnees_reponse = reponse.json()
-        contenu = donnees_reponse["choices"][0]["message"]["content"]
-        if isinstance(contenu, list):
-            contenu = "".join(str(bloc.get("text", "")) for bloc in contenu if isinstance(bloc, dict))
-        return choix, _extraire_json(str(contenu))
+        return choix, _extraire_json(_lire_contenu_reponse(reponse))
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         raise HTTPException(
             status_code=502,
