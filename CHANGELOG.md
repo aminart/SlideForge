@@ -2,6 +2,8 @@
 
 ## [Non publié]
 
+## [0.4.1] — 2026-12-21
+
 ### Corrigé
 
 - Plus d'erreur « Le modèle d'IA a mis trop de temps à répondre » avec un modèle lent ou un long document : la
