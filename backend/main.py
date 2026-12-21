@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markitdown import MarkItDown
 from PIL import Image
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 import polices
 import qualite
@@ -86,6 +86,10 @@ SlideLayout = Literal[
     "donut_metric",
     "sparkline_trend",
     "custom_visual",
+    "column_chart",
+    "versus",
+    "stacked_share",
+    "comparison_table",
 ]
 SlideTheme = Literal["dark", "light"]
 DeckStyle = Literal["midnight", "editorial", "emerald", "cyber", "monochrome", "corporate"]
@@ -168,6 +172,10 @@ LAYOUTS_ORDRE: tuple[SlideLayout, ...] = (
     "donut_metric",
     "sparkline_trend",
     "custom_visual",
+    "column_chart",
+    "versus",
+    "stacked_share",
+    "comparison_table",
 )
 LAYOUTS_VALIDES = set(LAYOUTS_ORDRE)
 ACTES = ("situation", "tension", "resolution", "conclusion")
@@ -309,8 +317,27 @@ class ChartDataItem(BaseModel):
     value: float
     display_value: str = ""
     highlight: bool = False
+    # Seconde série (column_chart) : la même catégorie mesurée une autre année, pour un autre groupe…
+    compare_value: float | None = None
+    compare_display_value: str = ""
 
-    @field_validator("label", "display_value", mode="before")
+    @model_validator(mode="before")
+    @classmethod
+    def _texte_de_la_valeur_comparee(cls, v: Any) -> Any:
+        # « 90 k€ » donné comme valeur : le texte sert d'affichage, comme pour display_value.
+        if isinstance(v, dict) and isinstance(v.get("compare_value"), str) and not v.get("compare_display_value"):
+            return {**v, "compare_display_value": v["compare_value"].strip()}
+        return v
+
+    @field_validator("compare_value", mode="before")
+    @classmethod
+    def _valeur_comparee(cls, v: Any) -> float | None:
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        valeur = _parser_nombre_souple(v, float("nan"))
+        return None if math.isnan(valeur) else valeur
+
+    @field_validator("label", "display_value", "compare_display_value", mode="before")
     @classmethod
     def _texte_champ(cls, v: Any) -> str:
         if v is None:
@@ -333,7 +360,67 @@ class ChartDataItem(BaseModel):
 
     def model_post_init(self, __context: Any) -> None:
         if not self.display_value:
-            self.display_value = f"{int(self.value)}" if float(self.value).is_integer() else f"{self.value:g}"
+            self.display_value = _texte_nombre(self.value)
+        if self.compare_value is None:
+            self.compare_display_value = ""
+        elif not self.compare_display_value:
+            self.compare_display_value = _texte_nombre(self.compare_value)
+
+
+def _texte_nombre(valeur: float) -> str:
+    return f"{int(valeur)}" if float(valeur).is_integer() else f"{valeur:g}"
+
+
+TABLE_COLONNES_MAX = 5
+TABLE_LIGNES_MAX = 6
+
+
+class TableData(BaseModel):
+    """Tableau comparatif : `columns[0]` nomme les critères, les colonnes suivantes sont les options comparées."""
+
+    columns: list[str] = Field(default_factory=list)
+    rows: list[list[str]] = Field(default_factory=list)
+    highlight_column: int | None = None
+
+    @field_validator("columns", mode="before")
+    @classmethod
+    def _normaliser_colonnes(cls, v: Any) -> list[str]:
+        if not isinstance(v, list):
+            return []
+        return [str(c if c is not None else "").strip()[:60] for c in v][:TABLE_COLONNES_MAX]
+
+    @field_validator("rows", mode="before")
+    @classmethod
+    def _normaliser_lignes(cls, v: Any) -> list[list[str]]:
+        if not isinstance(v, list):
+            return []
+        lignes: list[list[str]] = []
+        for ligne in v:
+            if isinstance(ligne, dict):
+                cellules = [ligne.get("label") or ligne.get("criterion") or "", *(ligne.get("cells") or ligne.get("values") or [])]
+            elif isinstance(ligne, list):
+                cellules = ligne
+            else:
+                continue
+            lignes.append([str(c if c is not None else "").strip()[:80] for c in cellules][:TABLE_COLONNES_MAX])
+        return lignes[:TABLE_LIGNES_MAX]
+
+    @field_validator("highlight_column", mode="before")
+    @classmethod
+    def _normaliser_colonne_forte(cls, v: Any) -> int | None:
+        if isinstance(v, bool) or v is None:
+            return None
+        try:
+            index = int(v)
+        except (TypeError, ValueError):
+            return None
+        return index if index >= 1 else None
+
+    def model_post_init(self, __context: Any) -> None:
+        largeur = len(self.columns)
+        self.rows = [(ligne + [""] * largeur)[:largeur] for ligne in self.rows if any(ligne)] if largeur else []
+        if self.highlight_column is not None and self.highlight_column >= largeur:
+            self.highlight_column = None
 
 
 class Slide(BaseModel):
@@ -350,6 +437,9 @@ class Slide(BaseModel):
     custom_svg: str | None = None
     image_prompt: str | None = None
     chart_data: list[ChartDataItem] = Field(default_factory=list)
+    # Noms des deux séries d'un column_chart (ex. « 2024 », « 2025 ») quand `compare_value` est renseigné.
+    series_labels: list[str] = Field(default_factory=list)
+    table_data: TableData | None = None
     target_percent: float | None = Field(default=None, ge=0.0, le=100.0)
     is_appendix: bool = False
     speaker_notes: str = ""
@@ -522,6 +612,20 @@ class Slide(BaseModel):
                     propre.append(item)
             return propre
         return []
+
+    @field_validator("series_labels", mode="before")
+    @classmethod
+    def _normaliser_series(cls, v: Any) -> list[str]:
+        if not isinstance(v, list):
+            return []
+        return [str(n if n is not None else "").strip()[:40] for n in v][:2]
+
+    @field_validator("table_data", mode="before")
+    @classmethod
+    def _normaliser_table(cls, v: Any) -> Any:
+        if isinstance(v, (dict, TableData)):
+            return v
+        return None
 
     @field_validator("target_percent", mode="before")
     @classmethod
@@ -745,7 +849,7 @@ RÈGLES STRICTES "ANTI-POWERPOINT" :
 5. Structure narrative :
    - Slide 1 : obligatoirement `hero_title` (titre d'ouverture mémorable).
    - Dernière slide : obligatoirement `takeaway` (message final ou appel à l'action).
-   - Utilise un large éventail parmi les 13 layouts autorisés :
+   - Utilise un large éventail parmi les 17 layouts autorisés :
      * `hero_title` : ouverture (`headline` = titre, `body_items` = 0 à 2 repères courts ex. contexte/sous-titre).
      * `big_stat` : chiffre clé monumental (`stat` = ex. "78 %", "3,4×", "-42 %" ; `headline` = sens du chiffre ; `body_items` = 0 à 1 courte source).
      * `contrast` : opposition avant/après ou problème/solution (`body_items` = EXACTEMENT 2 items au format "Label : idée courte", ex. "Avant : Processus manuel lent", "Après : Décision en temps réel").
@@ -758,6 +862,10 @@ RÈGLES STRICTES "ANTI-POWERPOINT" :
      * `scale_bars` : comparaison chiffrée en barres horizontales animées — À UTILISER DÈS QUE le document compare 3 à 5 valeurs, options, budgets ou performances (`chart_data` OBLIGATOIRE : liste d'objets `{"label", "value", "display_value", "highlight"}`, mets `"highlight": true` sur la barre clé).
      * `donut_metric` : jauge circulaire SVG animée — À UTILISER DÈS QUE le document met en avant un pourcentage clé, un taux d'adoption ou une part de marché entre 0 et 100 (`target_percent` OBLIGATOIRE entre 0 et 100, `stat` ex. "78 %", `headline` court, `body_items` = 0 à 2 repères courts).
      * `sparkline_trend` : courbe d'évolution SVG tracée de gauche à droite — À UTILISER DÈS QUE le document montre une progression, une tendance ou une évolution temporelle sur 4 à 7 périodes (`chart_data` OBLIGATOIRE dans l'ordre chronologique avec `label` ex. "2022", "T1", `value`, `display_value` ex. "1,4 M€", `highlight: true` sur le point culminant ou final).
+     * `column_chart` : colonnes verticales — À UTILISER pour comparer une même mesure entre 2 à 8 catégories ou périodes (`chart_data` OBLIGATOIRE). Pour comparer DEUX séries (ex. 2024 vs 2025 par région, nous vs marché par critère), renseigne aussi `compare_value` et `compare_display_value` dans chaque élément, et `series_labels` = ["nom de la série value", "nom de la série compare_value"] : les colonnes s'affichent alors par paires.
+     * `versus` : face-à-face de deux chiffres (avant / après, nous / concurrent, objectif / réalisé) — `chart_data` OBLIGATOIRE avec EXACTEMENT 2 éléments, `highlight: true` sur celui qui compte ; `headline` = ce que l'écart signifie.
+     * `stacked_share` : répartition d'un tout en une barre 100 % (budget par poste, parts de marché, répartition des effectifs) — `chart_data` OBLIGATOIRE avec 2 à 6 parts positives qui composent le même total ; c'est le bon choix plutôt qu'un camembert Mermaid.
+     * `comparison_table` : tableau comparatif d'options sur plusieurs critères (offres, scénarios, fournisseurs) — `table_data` OBLIGATOIRE : `{"columns": ["Critère", "Option A", "Option B"], "rows": [["Coût", "12 k€", "18 k€"], ["Délai", "3 mois", "6 mois"]], "highlight_column": 1}` ; 2 à 4 options, 2 à 6 critères, cellules très courtes (1 à 4 mots, « oui » / « non » acceptés) ; `highlight_column` = index de l'option recommandée (ou null).
      * `custom_visual` : schéma, matrice ou graphique SVG sur mesure — À UTILISER LORSQUE le document contient un concept spatial ou structurel qui ne correspond à aucun template prédéfini (matrice 2×2, entonnoir de conversion, pyramide, cycle bouclé, schéma d'architecture, diagramme de Venn). Écris alors dans `custom_svg` un code `<svg viewBox="0 0 800 450" xmlns="http://www.w3.org/2000/svg">...</svg>` complet, épuré et autonome, utilisant EXCLUSIVEMENT `var(--accent)`, `var(--muted)` et `currentColor` (avec opacités si besoin), une typographie sans-serif lisible et AUCUNE ressource externe (ni URL, ni image distante, ni script). Si une illustration ou photo générée serait plus pertinente qu'un schéma vectoriel, renseigne aussi `image_prompt` avec une description visuelle précise.
 6. Visuels : SlideForge n'a pas de banque d'images, une photo n'apparaît que si l'orateur en ajoute une. Privilégie donc les visuels que tu produis toi-même (`diagram_code`, `custom_svg`, layouts chiffrés). Utilise `full_bleed_image` au plus une fois, pour un moment fort : sans photo, il s'affiche sur un fond aux couleurs du thème. Sans image ni schéma, `split_visual` devient une slide de texte seule.
    Graphiques et diagrammes vivants (`diagram_code`) :
@@ -766,7 +874,9 @@ RÈGLES STRICTES "ANTI-POWERPOINT" :
    - Si demandé, garde volontairement les tableaux chiffrés détaillés, la méthodologie fine ou les objections probables hors du discours principal pour créer 2 à 3 slides placées APRÈS la conclusion `takeaway`, marquées `"is_appendix": true`.
 8. Exactitude des chiffres (non négociable) :
    - Chaque chiffre affiché (`stat`, `chart_data`, `target_percent`, textes) ou dit dans `speaker_notes` doit figurer dans le document source. N'invente, n'extrapole et n'arrondis jamais un chiffre au point d'en changer le sens.
-   - Si le document ne donne pas les données d'un graphique, n'utilise pas `scale_bars`, `sparkline_trend`, `donut_metric` ni `big_stat` pour ce propos : choisis un layout textuel.
+   - Si le document ne donne pas les données d'un graphique, n'utilise pas `scale_bars`, `column_chart`, `versus`, `stacked_share`, `sparkline_trend`, `donut_metric`, `comparison_table` ni `big_stat` pour ce propos : choisis un layout textuel.
+   - Un graphique ne montre QUE des valeurs écrites dans le document : pas de valeur estimée, interpolée, complétée « pour l'exemple » ou calculée (pas de total, de moyenne ni d'écart que le document ne donne pas). Une valeur que le système ne retrouve pas dans le document est retirée du graphique.
+   - Choix du graphique : comparer des catégories → `scale_bars` (libellés longs) ou `column_chart` (libellés courts, ou deux séries) ; deux chiffres face à face → `versus` ; parts d'un tout → `stacked_share` ou `donut_metric` (une seule part) ; évolution dans le temps → `sparkline_trend` ; options sur plusieurs critères → `comparison_table`.
    - Pas de chiffre ne veut pas dire pas de risque : n'invente ni citation, ni auteur, ni nom de personne, d'entreprise, de produit ou de lieu. Une slide `quote` reprend une phrase réellement présente dans le document (raccourcie au besoin, jamais réécrite) et son auteur tel qu'il y est nommé ; sinon, choisis un autre layout.
    - Pour chaque slide principale (sauf l'ouverture), recopie dans `source_excerpt` le passage du document qui la justifie, MOT POUR MOT et dans la langue du document (40 mots au plus, sans le reformuler ni le traduire). Pour une citation traduite, c'est la phrase originale.
 9. Plan narratif :
@@ -779,7 +889,7 @@ Réponds UNIQUEMENT avec un objet JSON valide (sans texte avant ni après, sans 
   "subtitle": "Sous-titre court (optionnel)",
   "slides": [
     {
-      "layout": "hero_title | big_stat | contrast | three_pillars | split_visual | full_bleed_image | timeline | quote | takeaway | scale_bars | donut_metric | sparkline_trend | custom_visual",
+      "layout": "hero_title | big_stat | contrast | three_pillars | split_visual | full_bleed_image | timeline | quote | takeaway | scale_bars | donut_metric | sparkline_trend | custom_visual | column_chart | versus | stacked_share | comparison_table",
       "theme": "dark | light",
       "act": "situation | tension | resolution | conclusion",
       "kicker": "Repère court",
@@ -791,6 +901,8 @@ Réponds UNIQUEMENT avec un objet JSON valide (sans texte avant ni après, sans 
         {"label": "2023", "value": 42, "display_value": "42 k€", "highlight": false},
         {"label": "2024", "value": 78, "display_value": "78 k€", "highlight": true}
       ],
+      "series_labels": ["Série de value", "Série de compare_value (column_chart à deux séries seulement)"],
+      "table_data": "Objet {columns, rows, highlight_column} pour comparison_table, sinon null",
       "image_query": "Description visuelle précise pour split_visual/full_bleed_image, sinon null",
       "diagram_code": "Code Mermaid concis (flowchart LR / sequenceDiagram / pie) pour split_visual si pertinent, sinon null",
       "custom_svg": "Code SVG autonome <svg viewBox='0 0 800 450'>...</svg> utilisant uniquement var(--accent), var(--muted), currentColor (pour custom_visual), sinon null",
@@ -813,7 +925,7 @@ PROMPT_PLAN_NARRATIF = """Tu es SlideForge, scénariste de présentations orales
    - `headline` : une AFFIRMATION complète de 3 à 9 mots (sujet + verbe) qui dit ce qu'il faut retenir, jamais un intitulé de sujet. Lus à la suite, les titres doivent raconter toute l'histoire à eux seuls.
    - `purpose` : le rôle de la slide dans l'histoire, en quelques mots.
    - `evidence` : les faits et chiffres EXACTS du document qui prouvent l'affirmation, recopiés tels quels (ou une chaîne vide s'il n'y en a pas). N'invente aucun chiffre.
-   - `layout` : le layout le plus parlant parmi hero_title, big_stat, contrast, three_pillars, split_visual, full_bleed_image, timeline, quote, takeaway, scale_bars, donut_metric, sparkline_trend, custom_visual (les layouts chiffrés seulement si `evidence` contient les données).
+   - `layout` : le layout le plus parlant parmi hero_title, big_stat, contrast, three_pillars, split_visual, full_bleed_image, timeline, quote, takeaway, scale_bars, column_chart, versus, stacked_share, comparison_table, donut_metric, sparkline_trend, custom_visual (les layouts chiffrés et le tableau comparatif seulement si `evidence` contient toutes leurs données). Dès que le document compare des chiffres, des options ou des périodes, montre-le avec un graphique plutôt qu'en texte.
    La première slide ouvre (hero_title), la dernière conclut sur l'action attendue (takeaway).
 
 Réponds UNIQUEMENT avec un objet JSON valide :
@@ -832,9 +944,9 @@ Pour chaque slide principale, vérifie :
 1. UNE seule idée par slide.
 2. Le `headline` est une affirmation (sujet + verbe) qui dit ce qu'il faut retenir, pas un intitulé de sujet (sauf ouverture `hero_title` et citation `quote`), en 9 mots au plus.
 3. Lus à la suite, les titres racontent l'histoire et servent le message central.
-4. Le layout et le visuel servent le propos (un chiffre fort → big_stat, une comparaison chiffrée → scale_bars, une évolution → sparkline_trend, une opposition → contrast…), et le format du layout est respecté.
+4. Le layout et le visuel servent le propos (un chiffre fort → big_stat, une comparaison chiffrée → scale_bars ou column_chart, deux chiffres face à face → versus, une répartition → stacked_share, une évolution → sparkline_trend, des options sur plusieurs critères → comparison_table, une opposition → contrast…), et le format du layout est respecté.
 5. 20 mots visibles au plus (kicker + headline + body_items + stat) ; le reste va dans `speaker_notes`.
-6. Aucun chiffre absent des faits du document : corrige-le avec le chiffre exact, ou retire-le et change de layout.
+6. Aucun chiffre absent des faits du document, y compris dans `chart_data`, `compare_value` et `table_data` : corrige-le avec le chiffre exact, ou retire-le et change de layout. Quand le document compare des valeurs présentées en texte, propose le graphique qui convient.
 7. Les `speaker_notes` sont naturelles, prêtes à être dites, et alignées avec la slide.
 8. Aucune citation, aucun auteur, aucun nom de personne, d'entreprise, de produit ou de lieu absent du document. Le `source_excerpt` est un passage recopié mot pour mot du document et il justifie bien la slide : sinon, corrige la slide ou remplace le passage par le bon.
 
@@ -882,12 +994,18 @@ def _extraire_json(texte: str) -> dict[str, Any]:
     raise ValueError("Le modèle d'IA n'a pas renvoyé un JSON exploitable.")
 
 
-LAYOUTS_DONNEES: frozenset[str] = frozenset({"big_stat", "scale_bars", "sparkline_trend", "donut_metric"})
+LAYOUTS_DONNEES: frozenset[str] = frozenset(
+    {"big_stat", "scale_bars", "sparkline_trend", "donut_metric", "column_chart", "versus", "stacked_share", "comparison_table"}
+)
+# Layouts dont les valeurs (chart_data, table_data) sont retirées si elles ne figurent pas dans le document.
+LAYOUTS_GRAPHIQUES: frozenset[str] = frozenset(
+    {"scale_bars", "sparkline_trend", "column_chart", "versus", "stacked_share", "comparison_table"}
+)
 
 
 def _layout_compatible(layout: SlideLayout, slide: Slide) -> bool:
     """Le contenu de la slide suffit-il à remplir ce layout sans rien inventer ?"""
-    donnees = slide.model_dump(include={"layout", "body_items", "chart_data", "target_percent", "stat"})
+    donnees = slide.model_dump(include={"layout", "body_items", "chart_data", "target_percent", "stat", "table_data"})
     donnees["layout"] = layout
     return not qualite.problemes_structure(donnees)
 
@@ -900,6 +1018,77 @@ def _layout_de_repli(slide: Slide) -> SlideLayout:
         if _layout_compatible(candidat, slide):
             return candidat
     return "takeaway"
+
+
+def _ecarter_valeurs_slide(slide: Slide, source: set[float]) -> tuple[Slide, list[str]]:
+    """Retire d'un graphique ou d'un tableau les valeurs introuvables dans `source` (jamais de valeur inventée à
+    l'écran). Renvoie la slide, repassée sur un layout textuel si ce qui reste ne suffit plus, et les valeurs
+    retirées."""
+    if slide.layout not in LAYOUTS_GRAPHIQUES:
+        return slide, []
+    retirees: list[str] = []
+
+    def noter(brut: str | None) -> bool:
+        if brut and brut not in retirees:
+            retirees.append(brut)
+        return bool(brut)
+
+    gardes: list[ChartDataItem] = []
+    for item in slide.chart_data:
+        if not noter(qualite.valeur_hors_document(item.value, item.display_value, source)):
+            gardes.append(item)
+    series = list(slide.series_labels)
+    # Une seconde série incomplète fausserait la comparaison : un seul manque la retire en entier.
+    if any(it.compare_value is not None for it in gardes):
+        manques = [
+            qualite.valeur_hors_document(it.compare_value, it.compare_display_value, source)
+            for it in gardes
+            if it.compare_value is not None
+        ]
+        if any(manques) or any(it.compare_value is None for it in gardes):
+            for brut in manques:
+                noter(brut)
+            gardes = [it.model_copy(update={"compare_value": None, "compare_display_value": ""}) for it in gardes]
+            series = series[:1]
+
+    table = slide.table_data
+    if table is not None:
+        lignes = []
+        for ligne in table.rows:
+            nouvelle = ligne[:1]
+            for cellule in ligne[1:]:
+                absents = qualite.nombres_hors_document(cellule, source)
+                for brut in absents:
+                    noter(brut)
+                nouvelle.append("—" if absents else cellule)
+            lignes.append(nouvelle)
+        table = table.model_copy(update={"rows": lignes})
+
+    if not retirees:
+        return slide, []
+    slide = slide.model_copy(update={"chart_data": gardes, "series_labels": series, "table_data": table})
+    if not _layout_compatible(slide.layout, slide):
+        slide = slide.model_copy(update={"layout": _layout_de_repli(slide)})
+    return slide, retirees
+
+
+def _ecarter_valeurs_inventees(
+    storyboard: Storyboard, source: set[float], langue: str, theme_mode: ThemeMode = "auto"
+) -> Storyboard:
+    """Dernier filet après la relecture : aucun graphique ne garde une valeur absente du document."""
+    message = qualite.MESSAGES[qualite.langue_courte(langue)]["retire"]
+    slides: list[Slide] = []
+    revue = list(storyboard.review)
+    layout_change = False
+    for index, slide in enumerate(storyboard.slides):
+        nettoyee, retirees = _ecarter_valeurs_slide(slide, source)
+        layout_change = layout_change or nettoyee.layout != slide.layout
+        revue += [f"Slide {index + 1} : {message.format(valeur=v)}" for v in retirees]
+        slides.append(nettoyee)
+    if len(revue) == len(storyboard.review):
+        return storyboard
+    resultat = storyboard.model_copy(update={"slides": slides, "review": revue[:40]})
+    return _normaliser_storyboard(resultat, theme_mode) if layout_change else resultat
 
 
 def _normaliser_storyboard(storyboard: Storyboard, theme_mode: ThemeMode = "auto") -> Storyboard:
@@ -1015,7 +1204,10 @@ RÈGLES :
   * `three_pillars` : 3 items dans `body_items` au format "Titre : micro-précision".
   * `timeline` : 3 à 4 étapes dans `body_items` au format "Jalon : action courte".
   * `quote` : citation dans `headline`, auteur/source dans `body_items[0]`.
-  * `scale_bars` / `sparkline_trend` : garde ou mets à jour `chart_data` (liste `{"label", "value", "display_value", "highlight"}`).
+  * `scale_bars` / `sparkline_trend` / `stacked_share` : garde ou mets à jour `chart_data` (liste `{"label", "value", "display_value", "highlight"}`).
+  * `column_chart` : `chart_data` ; pour deux séries, `compare_value` / `compare_display_value` dans chaque élément et `series_labels` (2 noms).
+  * `versus` : `chart_data` avec exactement 2 éléments.
+  * `comparison_table` : `table_data` (`{"columns": [...], "rows": [[...]], "highlight_column": 1}`).
   * `donut_metric` : garde ou mets à jour `target_percent` (0-100) et `stat`.
   * `custom_visual` : garde ou mets à jour `custom_svg` (`<svg viewBox="0 0 800 450">...</svg>` utilisant uniquement `var(--accent)`, `var(--muted)`, `currentColor`, sans ressource externe) et/ou `image_prompt`.
 - N'invente aucun chiffre : garde ceux de la slide ou ceux des faits du document s'ils sont fournis. N'invente pas non plus de citation, d'auteur ni de nom propre.
@@ -1030,6 +1222,8 @@ RÈGLES :
   "stat": "... ou null",
   "target_percent": 75,
   "chart_data": [],
+  "series_labels": [],
+  "table_data": null,
   "image_query": "... ou null",
   "custom_svg": "... ou null",
   "image_prompt": "... ou null",
@@ -1237,7 +1431,7 @@ def _appeler_ia_storyboard(
     langue_norm = (demande.language or "fr").strip().lower()
     if langue_norm.startswith("en"):
         consignes = [
-            "Presentation language: English (en). Write ALL visible slide content (title, subtitle, kicker, headline, body_items, chart_data labels, custom_svg labels, image_query, image_prompt, and speaker_notes) strictly in natural, idiomatic English."
+            "Presentation language: English (en). Write ALL visible slide content (title, subtitle, kicker, headline, body_items, chart_data labels, series_labels, table_data headers and text cells, custom_svg labels, image_query, image_prompt, and speaker_notes) strictly in natural, idiomatic English."
         ]
     else:
         consignes = [f"Langue de la présentation : {demande.language}."]
@@ -1311,6 +1505,7 @@ def _appeler_ia_storyboard(
     source = qualite.nombres_du_texte(demande.markdown)
     langue = qualite.langue_courte(demande.language)
     storyboard = _relire_storyboard(storyboard, source, consignes, demande.markdown, langue, demande.theme_mode)
+    storyboard = _ecarter_valeurs_inventees(storyboard, source, langue, demande.theme_mode)
     return _avec_alertes(storyboard, source, langue, demande.markdown)
 
 
@@ -1353,7 +1548,7 @@ def _generer_plan_narratif(consignes: list[str], markdown_source: str) -> dict[s
 
 CHAMPS_CORRIGEABLES = frozenset(
     {
-        "layout", "kicker", "headline", "body_items", "stat", "chart_data", "target_percent",
+        "layout", "kicker", "headline", "body_items", "stat", "chart_data", "series_labels", "table_data", "target_percent",
         "image_query", "image_prompt", "diagram_code", "speaker_notes", "source_excerpt",
     }
 )
@@ -1467,6 +1662,11 @@ def _appeler_ia_reformulation_slide(demande: SlideRewriteRequest) -> Slide:
             detail=f"Réponse IA invalide lors de la reformulation de la slide ({exc}).",
         ) from exc
 
+    # Les valeurs d'un graphique viennent du document, ou de la slide d'origine (l'orateur a pu les saisir).
+    if demande.source_markdown.strip():
+        autorisees = qualite.nombres_du_texte(demande.source_markdown) | _valeurs_de_la_slide(demande.slide)
+        nouvelle, _ = _ecarter_valeurs_slide(nouvelle, autorisees)
+
     # Préserve l'image Base64, le statut annexe et le passage source déjà connus
     nouvelle = nouvelle.model_copy(
         update={
@@ -1486,6 +1686,16 @@ def _appeler_ia_reformulation_slide(demande: SlideRewriteRequest) -> Slide:
             ),
         }
     )
+
+
+def _valeurs_de_la_slide(slide: Slide) -> set[float]:
+    morceaux = [it.display_value or _texte_nombre(it.value) for it in slide.chart_data]
+    morceaux += [it.compare_display_value for it in slide.chart_data if it.compare_value is not None]
+    morceaux += [_texte_nombre(it.value) for it in slide.chart_data]
+    morceaux += [_texte_nombre(it.compare_value) for it in slide.chart_data if it.compare_value is not None]
+    if slide.table_data is not None:
+        morceaux += [cellule for ligne in slide.table_data.rows for cellule in ligne]
+    return qualite.nombres_du_texte("\n".join(morceaux))
 
 
 def _slug_fichier(titre: str) -> str:
@@ -1696,6 +1906,128 @@ def _enrichir_graphique_slide(donnees: dict[str, Any]) -> None:
         }
 
 
+CELLULES_OUI = {"oui", "yes", "✓", "✔"}
+CELLULES_NON = {"non", "no", "✗", "✕"}
+
+
+def _geometrie_comparaisons(donnees: dict[str, Any]) -> None:
+    """Géométries des graphiques de comparaison (column_chart, versus, stacked_share, comparison_table). Comme
+    pour les autres graphiques, sans données suffisantes rien n'est calculé et le gabarit affiche un emplacement."""
+    layout = donnees.get("layout")
+    items = donnees.get("chart_data") or []
+
+    if layout == "column_chart":
+        source = items[:8]
+        if len(source) < 2:
+            donnees["columns_geom"] = None
+            return
+        double = all(it.get("compare_value") is not None for it in source)
+        valeurs = [abs(float(it.get("value") or 0)) for it in source]
+        if double:
+            valeurs += [abs(float(it.get("compare_value") or 0)) for it in source]
+        max_val = max(valeurs, default=1.0) or 1.0
+
+        def hauteur(val: float) -> float:
+            return round(max(2.0, min(100.0, abs(val) / max_val * 100.0)), 2)
+
+        groupes = []
+        for idx, it in enumerate(source):
+            barres = []
+            if double:
+                barres.append(
+                    {
+                        "display_value": it.get("compare_display_value") or _texte_nombre(float(it["compare_value"])),
+                        "height_pct": hauteur(float(it["compare_value"])),
+                        "serie": 0,
+                    }
+                )
+            barres.append(
+                {
+                    "display_value": it.get("display_value") or _texte_nombre(float(it.get("value") or 0)),
+                    "height_pct": hauteur(float(it.get("value") or 0)),
+                    "serie": 1,
+                }
+            )
+            groupes.append(
+                {
+                    "label": it.get("label") or "",
+                    "highlight": bool(it.get("highlight")),
+                    "bars": barres,
+                    "delay_s": round(0.12 + idx * 0.1, 2),
+                }
+            )
+        series = [str(n) for n in (donnees.get("series_labels") or []) if str(n).strip()]
+        legende: list[dict[str, Any]] = []
+        if double and len(series) >= 2:
+            # value = série principale (mise en avant), compare_value = série de référence, affichée en premier.
+            legende = [{"label": series[1], "serie": 0}, {"label": series[0], "serie": 1}]
+        donnees["columns_geom"] = {"groups": groupes, "double": double, "legend": legende}
+
+    elif layout == "versus":
+        if len(items) != 2:
+            donnees["versus_geom"] = None
+            return
+        max_val = max(abs(float(it.get("value") or 0)) for it in items) or 1.0
+        fort = next((i for i, it in enumerate(items) if it.get("highlight")), None)
+        if fort is None:
+            fort = 0 if abs(float(items[0].get("value") or 0)) >= abs(float(items[1].get("value") or 0)) else 1
+        donnees["versus_geom"] = {
+            "sides": [
+                {
+                    "label": it.get("label") or "",
+                    "display_value": it.get("display_value") or _texte_nombre(float(it.get("value") or 0)),
+                    "width_pct": round(max(4.0, abs(float(it.get("value") or 0)) / max_val * 100.0), 2),
+                    "highlight": idx == fort,
+                }
+                for idx, it in enumerate(items)
+            ]
+        }
+
+    elif layout == "stacked_share":
+        parts = [it for it in items[:6] if float(it.get("value") or 0) > 0]
+        total = sum(float(it.get("value") or 0) for it in parts)
+        if len(parts) < 2 or total <= 0:
+            donnees["share_geom"] = None
+            return
+        segments = []
+        for idx, it in enumerate(parts):
+            part = float(it.get("value") or 0) / total * 100.0
+            segments.append(
+                {
+                    "label": it.get("label") or "",
+                    "display_value": it.get("display_value") or _texte_nombre(float(it.get("value") or 0)),
+                    "share_pct": round(part, 2),
+                    "highlight": bool(it.get("highlight")),
+                    "tone": idx,
+                    "delay_s": round(0.1 + idx * 0.12, 2),
+                }
+            )
+        donnees["share_geom"] = {"segments": segments}
+
+    elif layout == "comparison_table":
+        table = donnees.get("table_data") or {}
+        colonnes = list(table.get("columns") or [])
+        lignes = list(table.get("rows") or [])
+        if len(colonnes) < 3 or len(lignes) < 2:
+            donnees["table_geom"] = None
+            return
+
+        def cellule(texte: str) -> dict[str, str]:
+            repli = texte.strip().lower()
+            if repli in CELLULES_OUI:
+                return {"kind": "yes", "text": texte}
+            if repli in CELLULES_NON:
+                return {"kind": "no", "text": texte}
+            return {"kind": "text", "text": texte}
+
+        donnees["table_geom"] = {
+            "columns": colonnes,
+            "rows": [{"label": ligne[0], "cells": [cellule(c) for c in ligne[1:]]} for ligne in lignes],
+            "highlight": table.get("highlight_column"),
+            "options": len(colonnes) - 1,
+        }
+
+
 def _preparer_slides_rendu(demande: RenderRequest) -> tuple[list[dict[str, Any]], int, int]:
     """Prépare les slides (principales d'abord, puis annexes Q&A), injecte les images et calcule le timing."""
     brutes: list[dict[str, Any]] = []
@@ -1737,6 +2069,7 @@ def _preparer_slides_rendu(demande: RenderRequest) -> tuple[list[dict[str, Any]]
             donnees["cumulative_seconds"] = total_secondes_principales
             donnees["cumulative_label"] = "Annexe Q&A"
         _enrichir_graphique_slide(donnees)
+        _geometrie_comparaisons(donnees)
         slides_preparees.append(donnees)
     return slides_preparees, nb_principales, total_secondes_principales
 

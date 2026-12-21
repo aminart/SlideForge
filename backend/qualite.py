@@ -37,6 +37,11 @@ MESSAGES = {
         "sparkline_trend": "La courbe attend au moins 2 points.",
         "donut_metric": "La jauge attend un pourcentage.",
         "big_stat": "Le chiffre clé est vide.",
+        "column_chart": "Les colonnes attendent au moins 2 valeurs.",
+        "versus": "Le face-à-face attend exactement 2 valeurs.",
+        "stacked_share": "La répartition attend au moins 2 parts positives.",
+        "comparison_table": "Le tableau attend au moins 2 options et 2 critères.",
+        "retire": "Valeur retirée du graphique : « {valeur} » n'apparaît pas dans le document.",
         "passage": "Passage source introuvable dans le document : il a peut-être été reformulé ou inventé.",
         "citation": "Citation introuvable dans le document : vérifiez qu'elle a bien été dite ou écrite.",
         "auteur": "Auteur ou source à vérifier : « {nom} » n'apparaît pas dans le document.",
@@ -53,6 +58,11 @@ MESSAGES = {
         "sparkline_trend": "The trend line expects at least 2 points.",
         "donut_metric": "The gauge expects a percentage.",
         "big_stat": "The key figure is empty.",
+        "column_chart": "Columns expect at least 2 values.",
+        "versus": "Head-to-head expects exactly 2 values.",
+        "stacked_share": "The breakdown expects at least 2 positive parts.",
+        "comparison_table": "The table expects at least 2 options and 2 criteria.",
+        "retire": "Value removed from the chart: “{valeur}” does not appear in the document.",
         "passage": "Source passage not found in the document: it may have been reworded or made up.",
         "citation": "Quote not found in the document: check that it was really said or written.",
         "auteur": "Check the author or source: “{nom}” does not appear in the document.",
@@ -126,6 +136,48 @@ def _nombres_a_verifier(texte: str, ignorer_petits_entiers: bool) -> list[tuple[
     return trouves
 
 
+def _champ(item: Any, cle: str) -> Any:
+    return item.get(cle) if isinstance(item, dict) else getattr(item, cle, None)
+
+
+def nombres_hors_document(texte: str, source: set[float], ignorer_petits_entiers: bool = False) -> list[str]:
+    """Les nombres d'un texte que le document ne contient pas, tels qu'écrits."""
+    return [
+        brut
+        for brut, valeurs in _nombres_a_verifier(texte, ignorer_petits_entiers)
+        if not (valeurs & source or {abs(v) for v in valeurs} & source)
+    ]
+
+
+def valeur_hors_document(valeur: Any, affiche: Any, source: set[float]) -> str | None:
+    """La valeur d'un graphique telle qu'affichée, si le document ne la contient pas (sinon None). Le texte affiché
+    fait foi (« 1,4 M€ » couvre 1 400 000) ; sans nombre dans le texte affiché, c'est la valeur numérique."""
+    affiche = str(affiche or "").strip()
+    if affiche and _nombres_a_verifier(affiche, False):
+        absents = nombres_hors_document(affiche, source)
+        return absents[0] if absents else None
+    if isinstance(valeur, (int, float)) and not isinstance(valeur, bool):
+        if round(float(valeur), 6) in source or round(abs(float(valeur)), 6) in source:
+            return None
+        return f"{valeur:g}"
+    return None
+
+
+def cellules_table(slide: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """(en-têtes et critères, cellules de valeurs) d'un tableau comparatif."""
+    table = slide.get("table_data") or {}
+    colonnes = list(_champ(table, "columns") or [])
+    lignes = list(_champ(table, "rows") or [])
+    libelles = colonnes + [ligne[0] for ligne in lignes if ligne]
+    valeurs = [cellule for ligne in lignes for cellule in ligne[1:]]
+    return [str(t) for t in libelles], [str(v) for v in valeurs]
+
+
+def textes_svg(svg: str) -> list[str]:
+    """Le texte visible d'un SVG (contenu des balises text / tspan), sans le balisage ni les coordonnées."""
+    return [re.sub(r"<[^>]+>", " ", t) for t in re.findall(r"<text\b[^>]*>(.*?)</text>", svg or "", flags=re.S)]
+
+
 def chiffres_absents(slide: dict[str, Any], source: set[float] | None) -> list[str]:
     """Chiffres de la slide (texte, données de graphique, notes) introuvables dans le document source.
     `source` vide : le document n'a aucun chiffre, donc tout chiffre est à vérifier ; None : pas de contrôle."""
@@ -140,16 +192,23 @@ def chiffres_absents(slide: dict[str, Any], source: set[float] | None) -> list[s
             if brut not in absents:
                 absents.append(brut)
 
+    def ajouter(brut: str | None) -> None:
+        if brut and brut not in absents:
+            absents.append(brut)
+
     verifier(slide.get("stat") or "", False)
     for item in slide.get("chart_data") or []:
-        valeur = item.get("value") if isinstance(item, dict) else getattr(item, "value", None)
-        affiche = item.get("display_value") if isinstance(item, dict) else getattr(item, "display_value", "")
-        if affiche:
-            verifier(str(affiche), False)
-        elif isinstance(valeur, (int, float)) and round(float(valeur), 6) not in source:
-            texte_valeur = f"{valeur:g}"
-            if texte_valeur not in absents:
-                absents.append(texte_valeur)
+        ajouter(valeur_hors_document(_champ(item, "value"), _champ(item, "display_value"), source))
+        if _champ(item, "compare_value") is not None:
+            ajouter(valeur_hors_document(_champ(item, "compare_value"), _champ(item, "compare_display_value"), source))
+    libelles, cellules = cellules_table(slide)
+    for cellule in cellules:
+        verifier(cellule, False)
+    for texte in libelles + list(slide.get("series_labels") or []):
+        verifier(texte, True)
+    verifier(slide.get("diagram_code") or "", True)
+    for texte in textes_svg(slide.get("custom_svg") or ""):
+        verifier(texte, True)
     pct = slide.get("target_percent")
     if isinstance(pct, (int, float)) and not slide.get("stat"):
         if round(float(pct), 6) not in source:
@@ -188,6 +247,20 @@ def problemes_structure(slide: dict[str, Any]) -> list[str]:
         return ["scale_bars"]
     if layout == "sparkline_trend" and len(donnees) < 2:
         return ["sparkline_trend"]
+    if layout == "column_chart" and len(donnees) < 2:
+        return ["column_chart"]
+    if layout == "versus" and len(donnees) != 2:
+        return ["versus"]
+    if layout == "stacked_share" and (
+        len(donnees) < 2 or any((_champ(item, "value") or 0) <= 0 for item in donnees)
+    ):
+        return ["stacked_share"]
+    if layout == "comparison_table":
+        table = slide.get("table_data") or {}
+        colonnes = _champ(table, "columns") or []
+        lignes = _champ(table, "rows") or []
+        if len(colonnes) < 3 or len(lignes) < 2:
+            return ["comparison_table"]
     if layout == "donut_metric" and slide.get("target_percent") is None and not pourcentage_du_stat(slide.get("stat")):
         return ["donut_metric"]
     if layout == "big_stat" and not (slide.get("stat") or "").strip():

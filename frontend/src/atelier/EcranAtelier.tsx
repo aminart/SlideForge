@@ -1,6 +1,6 @@
 import React from "react";
 import { ApercuPalette, Icone, MenuActions, MessagesAtelier } from "./Petits";
-import { EditeurCustomVisual, EditeurChartData, EditeurDiagramme, PanneauReformulation } from "./Editeurs";
+import { EditeurCustomVisual, EditeurChartData, EditeurDiagramme, EditeurTableau, PanneauReformulation } from "./Editeurs";
 import { LAYOUTS, LAYOUTS_CHART, STYLES_DECK, TRANSITIONS_DECK, estimerSecondesSlide, formaterDuree } from "../outils";
 import { MIME_IMAGE_GALERIE, SlideCanvas, type DeckTransition, type Slide, type SlideLayout } from "../SlideCanvas";
 import { SectionThemesPersonnalises } from "./ThemesPersonnalises";
@@ -494,7 +494,17 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
               />
             )}
 
-            {LAYOUTS_CHART.includes(slideActive.layout) && donneesOuvertes[slideActive._uid] && (
+            {slideActive.layout === "comparison_table" && donneesOuvertes[slideActive._uid] && (
+              <EditeurTableau
+                slide={slideActive}
+                onChange={(patch) => modifierSlideParUid(slideActive._uid, patch, false)}
+                onClose={() => setDonneesOuvertes((prev) => ({ ...prev, [slideActive._uid]: false }))}
+              />
+            )}
+
+            {LAYOUTS_CHART.includes(slideActive.layout) &&
+              slideActive.layout !== "comparison_table" &&
+              donneesOuvertes[slideActive._uid] && (
               <EditeurChartData
                 uid={slideActive._uid}
                 slide={slideActive}

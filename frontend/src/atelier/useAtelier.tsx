@@ -790,36 +790,34 @@ export function useAtelier(props: AtelierProps) {
     if (!courante) return;
     const patch: Partial<Slide> = { layout: nouveauLayout };
     if (nouveauLayout === "big_stat" && !courante.stat) {
-      patch.stat = extraireStatAutomatique(courante);
+      patch.stat = extraireStatAutomatique(courante) || null;
     }
     if ((nouveauLayout === "split_visual" || nouveauLayout === "full_bleed_image") && !courante.image_query) {
       patch.image_query = `Visuel illustrant : ${courante.headline}`;
     }
     if (nouveauLayout === "donut_metric") {
+      // Jamais de valeur d'exemple : le pourcentage vient de la slide, sinon l'orateur le saisit.
       if (courante.target_percent == null) {
         const brut = extraireStatAutomatique(courante);
         const num = parseFloat(brut.replace(",", ".").replace(/[^0-9.-]/g, ""));
-        const pct = Number.isFinite(num) ? Math.max(0, Math.min(100, Math.abs(num))) : 75;
-        patch.target_percent = pct;
-        if (!courante.stat) patch.stat = `${Math.round(pct)} %`;
+        if (/%/.test(brut) && Number.isFinite(num)) {
+          patch.target_percent = Math.max(0, Math.min(100, Math.abs(num)));
+          if (!courante.stat) patch.stat = brut;
+        }
       }
       setDonneesOuvertes((prev) => ({ ...prev, [uid]: true }));
     }
-    if (nouveauLayout === "scale_bars" || nouveauLayout === "sparkline_trend") {
-      if (!courante.chart_data || courante.chart_data.length === 0) {
-        patch.chart_data =
-          nouveauLayout === "scale_bars"
-            ? [
-                { label: "Option A", value: 42, display_value: "42", highlight: false },
-                { label: "Option B", value: 68, display_value: "68", highlight: false },
-                { label: "Cible", value: 95, display_value: "95", highlight: true },
-              ]
-            : [
-                { label: "T1", value: 24, display_value: "24", highlight: false },
-                { label: "T2", value: 38, display_value: "38", highlight: false },
-                { label: "T3", value: 56, display_value: "56", highlight: false },
-                { label: "T4", value: 86, display_value: "86", highlight: true },
-              ];
+    if (
+      nouveauLayout === "scale_bars" ||
+      nouveauLayout === "sparkline_trend" ||
+      nouveauLayout === "column_chart" ||
+      nouveauLayout === "versus" ||
+      nouveauLayout === "stacked_share" ||
+      nouveauLayout === "comparison_table"
+    ) {
+      // Les données déjà saisies sont gardées ; sinon le graphique attend celles du document.
+      if (nouveauLayout === "versus" && courante.chart_data && courante.chart_data.length > 2) {
+        patch.chart_data = courante.chart_data.slice(0, 2);
       }
       setDonneesOuvertes((prev) => ({ ...prev, [uid]: true }));
     }
