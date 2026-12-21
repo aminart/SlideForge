@@ -2,6 +2,8 @@
 
 ## [Non publié]
 
+## [0.3.0] — 2026-12-21
+
 ### Modifié
 
 - « Combien de temps ? » propose 15 min, 30 min, 45 min, 1 h ou « Autre » (durée libre de 1 à 180 minutes).
