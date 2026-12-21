@@ -2,6 +2,8 @@
 
 ## [Non publié]
 
+## [0.4.0] — 2026-12-21
+
 ### Ajouté
 
 - Quatre nouveaux visuels pour comparer : colonnes (une série, ou deux séries côte à côte comme 2024 / 2025),
