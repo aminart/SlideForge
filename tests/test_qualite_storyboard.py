@@ -349,3 +349,33 @@ def test_deck_sans_visuel_n_affiche_aucun_emplacement_vide():
         assert trace not in visible, trace
     assert "split-grid is-text-only" in html
     assert 'class="bleed-fallback"' in html
+
+
+# --- Durée libre et consigne supplémentaire -------------------------------------------------------------
+
+def test_duree_donne_un_nombre_de_slides_coherent():
+    assert [backend_main.slides_pour_duree(m) for m in (15, 30, 45, 60)] == [11, 18, 22, 25]
+    assert backend_main.slides_pour_duree(1) == 3
+    assert backend_main.slides_pour_duree(20) == 13  # interpolé entre 15 et 30 min
+    assert backend_main.slides_pour_duree(180) == backend_main.SLIDES_MAX
+    assert "format conférence" in backend_main.directive_duree(60)
+    assert "45 MIN" in backend_main.directive_duree(45)
+
+
+def test_storyboard_duree_libre_et_consigne_supplementaire(monkeypatch):
+    appels = _brancher_ia(monkeypatch, {"scénariste": PLAN, "directeur artistique et éditeur": RELECTURE,
+                                        "directeur de création": SLIDES})
+    consigne = "Commencer par une anecdote client."
+    r = client.post("/api/storyboard", json={
+        "markdown": DOCUMENT, "include_appendix": False, "duration_minutes": 45, "extra_instructions": consigne,
+    })
+    assert r.status_code == 200, r.text
+    for _, prompt in appels:  # les trois passes reçoivent la durée et la consigne
+        assert "45 MIN" in prompt and "environ 22 slides" in prompt
+        assert consigne in prompt
+
+
+def test_storyboard_refuse_une_duree_hors_limites():
+    for minutes in (0, 181):
+        r = client.post("/api/storyboard", json={"markdown": DOCUMENT, "duration_minutes": minutes})
+        assert r.status_code == 422

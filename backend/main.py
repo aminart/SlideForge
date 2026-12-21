@@ -91,7 +91,6 @@ SlideTheme = Literal["dark", "light"]
 DeckStyle = Literal["midnight", "editorial", "emerald", "cyber", "monochrome", "corporate"]
 DeckTransition = Literal["cinematic", "morph", "slide", "zoom", "fade"]
 AudiencePreset = Literal["direction", "equipe", "client"]
-DurationMinutes = Literal[5, 15, 30]
 CardStyle = Literal["flat", "border", "shadow", "brutalist"]
 BgPattern = Literal["none", "grid", "dots", "gradient"]
 
@@ -114,23 +113,46 @@ AUDIENCE_DIRECTIVES: dict[AudiencePreset, str] = {
     ),
 }
 
-DUREE_CONFIG: dict[DurationMinutes, tuple[int, str]] = {
-    5: (
-        6,
-        "Temps de parole 5 MINUTES (5 à 6 slides maximum) : coupe drastique, uniquement l'essentiel décisif, "
-        "notes présentateur très rythmées (~45 secondes par slide, 2 phrases incisives).",
-    ),
-    15: (
-        11,
-        "Temps de parole 15 MINUTES (10 à 12 slides) : équilibre entre synthèse, preuves chiffrées et illustrations, "
-        "notes présentateur fluides (~75 à 90 secondes par slide, 3 à 4 phrases avec transitions).",
-    ),
-    30: (
-        18,
-        "Temps de parole 30 MINUTES (16 à 20 slides) : arc narratif complet avec contexte, preuves, exemples concrets "
-        "et feuille de route détaillée ; notes présentateur riches (~90 à 110 secondes par slide, 4 à 6 phrases).",
-    ),
-}
+DUREE_MAX_MINUTES = 180
+# Repères (minutes, slides principales) : 15 / 30 / 45 min / 1 h proposées à l'écran, toute autre durée interpolée.
+_REPERES_DUREE: tuple[tuple[int, int], ...] = ((1, 3), (5, 6), (15, 11), (30, 18), (45, 22), (60, 25))
+SLIDES_MAX = 25
+
+
+def slides_pour_duree(minutes: int) -> int:
+    """Nombre de slides principales visé pour un temps de parole (au-delà d'1 h : plafonné à SLIDES_MAX)."""
+    if minutes >= _REPERES_DUREE[-1][0]:
+        return SLIDES_MAX
+    for (m0, s0), (m1, s1) in zip(_REPERES_DUREE, _REPERES_DUREE[1:]):
+        if m0 <= minutes <= m1:
+            return round(s0 + (s1 - s0) * (minutes - m0) / (m1 - m0))
+    return _REPERES_DUREE[0][1]
+
+
+def directive_duree(minutes: int, nb_slides: int | None = None) -> str:
+    """Consigne de rythme envoyée à l'IA pour un temps de parole de `minutes`."""
+    slides = nb_slides or slides_pour_duree(minutes)
+    secondes = round(minutes * 60 / max(1, slides))
+    if minutes <= 8:
+        style = "coupe drastique, uniquement l'essentiel décisif, notes présentateur très rythmées (2 phrases incisives)"
+    elif minutes <= 20:
+        style = (
+            "équilibre entre synthèse, preuves chiffrées et illustrations, notes présentateur fluides "
+            "(3 à 4 phrases avec transitions)"
+        )
+    elif minutes <= 40:
+        style = (
+            "arc narratif complet avec contexte, preuves, exemples concrets et feuille de route détaillée ; "
+            "notes présentateur riches (4 à 6 phrases)"
+        )
+    else:
+        style = (
+            "format conférence : arc narratif complet découpé en chapitres clairement annoncés, plusieurs exemples "
+            "concrets par partie, moments de respiration (chiffre clé, citation) ; notes présentateur très riches "
+            "(6 à 8 phrases, avec exemples et transitions à dire à l'oral)"
+        )
+    return f"Temps de parole : {minutes} MIN (environ {slides} slides, ~{secondes} secondes par slide) : {style}."
+
 
 LAYOUTS_ORDRE: tuple[SlideLayout, ...] = (
     "hero_title",
@@ -542,8 +564,10 @@ class StoryboardRequest(BaseModel):
     title: str | None = None
     audience: str | None = None
     audience_preset: AudiencePreset | None = None
-    duration_minutes: DurationMinutes | None = None
-    slide_count: int | None = Field(default=None, ge=3, le=25)
+    duration_minutes: int | None = Field(default=None, ge=1, le=DUREE_MAX_MINUTES)
+    slide_count: int | None = Field(default=None, ge=3, le=SLIDES_MAX)
+    # Consigne libre de l'auteur pour la construction des slides (ton, structure, points à mettre en avant…).
+    extra_instructions: str = Field(default="", max_length=2000)
     include_appendix: bool = True
     language: str = Field(default="fr")
     # « auto » : le thème change à chaque acte. « dark » / « light » : un thème dominant, l'autre réservé aux slides
@@ -557,7 +581,7 @@ class SlideRewriteRequest(BaseModel):
     deck_title: str = ""
     audience: str | None = None
     audience_preset: AudiencePreset | None = None
-    duration_minutes: DurationMinutes | None = None
+    duration_minutes: int | None = Field(default=None, ge=1, le=DUREE_MAX_MINUTES)
     language: str = Field(default="fr")
     # Document d'origine : s'il est fourni, la slide reformulée repasse les contrôles (chiffres, densité).
     source_markdown: str = ""
@@ -669,6 +693,7 @@ class HistoryEntry(BaseModel):
     progressive_reveal: bool = True
     audience_preset: AudiencePreset | None = None
     audience_note: str = ""
+    extra_instructions: str = ""
     duration_minutes: int = Field(default=15, ge=1, le=180)
     markdown: str = ""
     gallery: list[dict[str, Any]] = Field(default_factory=list)
@@ -682,7 +707,7 @@ class HistoryEntry(BaseModel):
         brut = unicodedata.normalize("NFKD", str(v).strip()).encode("ascii", "ignore").decode("ascii")
         return re.sub(r"[^a-z0-9-]+", "-", brut.lower()).strip("-")[:80]
 
-    @field_validator("title", "subtitle", "audience_note", "markdown", mode="before")
+    @field_validator("title", "subtitle", "audience_note", "extra_instructions", "markdown", mode="before")
     @classmethod
     def _texte_propre(cls, v: Any) -> str:
         return "" if v is None else str(v).strip()
@@ -1218,10 +1243,9 @@ def _appeler_ia_storyboard(
         consignes = [f"Langue de la présentation : {demande.language}."]
 
     if demande.duration_minutes is not None:
-        cible_duree, directive_duree = DUREE_CONFIG[demande.duration_minutes]
         if nb_slides is None:
-            nb_slides = cible_duree
-        consignes.append(directive_duree)
+            nb_slides = slides_pour_duree(demande.duration_minutes)
+        consignes.append(directive_duree(demande.duration_minutes, nb_slides))
 
     if nb_slides is None:
         nb_slides = 10
@@ -1241,6 +1265,11 @@ def _appeler_ia_storyboard(
         consignes.append(f"Titre ou fil conducteur souhaité : {demande.title.strip()}.")
     if demande.audience and demande.audience.strip():
         consignes.append(f"Précision d'audience / tonalité : {demande.audience.strip()}.")
+    if demande.extra_instructions.strip():
+        consignes.append(
+            "Consigne supplémentaire de l'auteur, à suivre pour construire les slides (sans jamais inventer de "
+            f"contenu absent du document) : {demande.extra_instructions.strip()}"
+        )
 
     # Passe 1 : l'histoire avant les slides (message central, arc, un titre-affirmation par slide).
     signaler("plan")
@@ -1415,7 +1444,7 @@ def _appeler_ia_reformulation_slide(demande: SlideRewriteRequest) -> Slide:
     if demande.audience and demande.audience.strip():
         contexte.append(f"Précision audience : {demande.audience.strip()}.")
     if demande.duration_minutes is not None:
-        contexte.append(DUREE_CONFIG[demande.duration_minutes][1])
+        contexte.append(directive_duree(demande.duration_minutes))
 
     message = (
         "\n".join(contexte)

@@ -4,7 +4,8 @@ import { type Lang } from "./i18n";
 export type Page = "atelier" | "historique" | "a-propos";
 export type Etape = 1 | 2;
 export type AudiencePreset = "direction" | "equipe" | "client";
-export type DurationMinutes = 5 | 15 | 30;
+/** Temps de parole en minutes : 15, 30, 45 ou 60 proposés à l'écran, ou une durée libre (1 à 180). */
+export type DurationMinutes = number;
 
 export interface SlideUI extends Slide {
   _uid: string;
@@ -62,6 +63,7 @@ export interface ProjetSlideForge {
   progressive_reveal: boolean;
   audience_preset?: AudiencePreset;
   audience_note?: string;
+  extra_instructions?: string;
   duration_minutes?: DurationMinutes;
   markdown?: string;
   gallery?: ImageExtrait[];
@@ -82,6 +84,7 @@ export interface HistoryEntry {
   progressive_reveal: boolean;
   audience_preset?: AudiencePreset | null;
   audience_note?: string;
+  extra_instructions?: string;
   duration_minutes?: number;
   markdown?: string;
   gallery?: ImageExtrait[];
