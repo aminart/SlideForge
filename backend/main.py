@@ -59,11 +59,107 @@ def exemple(demande: Demande) -> dict[str, object]:
 
 @app.get("/api/ia")
 def ia() -> dict[str, object]:
-    """Modèle d'IA réglé dans Studio Dock pour cette app (Réglages › Modèles d'IA), sans jamais renvoyer la clé."""
-    choix = studiodock_ia.pour_app(APP_ID)
+    """Modèle d'IA utilisé par SlideForge, et ceux qu'on peut choisir, sans jamais renvoyer la clé.
+
+    Par défaut, celui que Studio Dock attribue à l'app (Réglages › Modèles d'IA) ; la personne peut en choisir un
+    autre parmi toutes les connexions de Studio Dock (voir PUT /api/ia/modele).
+    """
+    return _etat_ia()
+
+
+class ChoixModele(BaseModel):
+    """Modèle choisi dans SlideForge. Les deux à null : revenir au modèle attribué par Studio Dock."""
+
+    connexion: str | None = Field(default=None, max_length=200)
+    modele: str | None = Field(default=None, max_length=300)
+
+
+@app.put("/api/ia/modele")
+def choisir_modele(choix: ChoixModele) -> dict[str, object]:
+    if not choix.connexion and not choix.modele:
+        _enregistrer_modele_choisi(None)
+        return _etat_ia()
+    if _resoudre_modele(choix.connexion or "", choix.modele or "") is None:
+        raise HTTPException(status_code=422, detail="Ce modèle d'IA n'existe plus dans Studio Dock.")
+    _enregistrer_modele_choisi({"connexion": choix.connexion, "modele": choix.modele})
+    return _etat_ia()
+
+
+def _fichier_reglages() -> Path:
+    return _dossier_donnees() / "reglages.json"
+
+
+def _modele_choisi() -> dict[str, str] | None:
+    """Modèle choisi dans SlideForge (reglages.json), ou None : celui de Studio Dock."""
+    try:
+        donnees = json.loads(_fichier_reglages().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    choix = donnees.get("modele_ia") if isinstance(donnees, dict) else None
+    if isinstance(choix, dict) and isinstance(choix.get("connexion"), str) and isinstance(choix.get("modele"), str):
+        return {"connexion": choix["connexion"], "modele": choix["modele"]}
+    return None
+
+
+def _enregistrer_modele_choisi(choix: dict[str, str] | None) -> None:
+    fichier = _fichier_reglages()
+    try:
+        donnees = json.loads(fichier.read_text(encoding="utf-8"))
+        if not isinstance(donnees, dict):
+            donnees = {}
+    except (OSError, ValueError):
+        donnees = {}
     if choix is None:
-        return {"configure": False}
-    return {"configure": True, "connexion": choix.connexion.name, "modele": choix.model, "local": choix.connexion.local}
+        donnees.pop("modele_ia", None)
+    else:
+        donnees["modele_ia"] = choix
+    try:
+        fichier.parent.mkdir(parents=True, exist_ok=True)
+        fichier.write_text(json.dumps(donnees, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail="Impossible d'enregistrer le choix du modèle d'IA.") from exc
+
+
+def _resoudre_modele(connexion_id: str, modele: str) -> studiodock_ia.Choix | None:
+    for connexion in studiodock_ia.connexions():
+        if connexion.id == connexion_id and modele in connexion.models:
+            return studiodock_ia.Choix(connexion=connexion, model=modele)
+    return None
+
+
+def _choix_ia() -> studiodock_ia.Choix | None:
+    """Modèle choisi dans SlideForge s'il existe encore dans Studio Dock, sinon celui que Studio Dock attribue."""
+    choisi = _modele_choisi()
+    if choisi is not None:
+        trouve = _resoudre_modele(choisi["connexion"], choisi["modele"])
+        if trouve is not None:
+            return trouve
+    return studiodock_ia.pour_app(APP_ID)
+
+
+def _etat_ia() -> dict[str, object]:
+    disponibles = [
+        {"connexion_id": c.id, "connexion": c.name, "modele": m, "local": c.local}
+        for c in studiodock_ia.connexions()
+        for m in c.models
+    ]
+    choisi = _modele_choisi()
+    choix_app = _resoudre_modele(choisi["connexion"], choisi["modele"]) if choisi else None
+    defaut = studiodock_ia.pour_app(APP_ID)
+    choix = choix_app or defaut
+    if choix is None:
+        return {"configure": False, "modeles": disponibles} if disponibles else {"configure": False}
+    return {
+        "configure": True,
+        "connexion": choix.connexion.name,
+        "connexion_id": choix.connexion.id,
+        "modele": choix.model,
+        "local": choix.connexion.local,
+        # « app » : choisi dans SlideForge ; « studiodock » : attribué par Studio Dock.
+        "source": "app" if choix_app is not None else "studiodock",
+        "defaut": {"connexion": defaut.connexion.name, "modele": defaut.model} if defaut else None,
+        "modeles": disponibles,
+    }
 
 
 # --- SlideForge : schémas, extraction, storyboard IA et rendu HTML ---------------------------------------
@@ -1138,16 +1234,22 @@ def _extraire_images_document(chemin_fichier: str, extension: str, limite: int =
     return images
 
 
+MESSAGE_SANS_IA = (
+    "Aucun modèle d'IA n'est configuré pour SlideForge : choisissez-en un dans Préparer, "
+    "ou réglez-le dans Studio Dock (Réglages › Modèles d'IA)."
+)
+
+
 def _appeler_ia_json(
     prompt_systeme: str,
     message_utilisateur: str,
     temperature: float = 0.4,
 ) -> tuple[studiodock_ia.Choix, dict[str, Any]]:
-    choix = studiodock_ia.pour_app(APP_ID)
+    choix = _choix_ia()
     if choix is None:
         raise HTTPException(
             status_code=503,
-            detail="Aucun modèle d'IA n'est configuré pour SlideForge dans Studio Dock (Réglages › Modèles d'IA).",
+            detail=MESSAGE_SANS_IA,
         )
 
     connexion = choix.connexion
@@ -1215,11 +1317,11 @@ def _appeler_ia_storyboard(
         if progression is not None:
             progression(etape)
 
-    choix_preview = studiodock_ia.pour_app(APP_ID)
+    choix_preview = _choix_ia()
     if choix_preview is None:
         raise HTTPException(
             status_code=503,
-            detail="Aucun modèle d'IA n'est configuré pour SlideForge dans Studio Dock (Réglages › Modèles d'IA).",
+            detail=MESSAGE_SANS_IA,
         )
 
     markdown_source = demande.markdown.strip()
@@ -1590,7 +1692,7 @@ def generer_storyboard_en_direct(demande: StoryboardRequest) -> StreamingRespons
 
 @app.post("/api/slide/rewrite", response_model=Slide)
 def reformuler_slide(demande: SlideRewriteRequest) -> Slide:
-    """Régénère une seule slide selon une consigne libre via studiodock_ia.pour_app(APP_ID)."""
+    """Régénère une seule slide selon une consigne libre, avec le modèle d'IA choisi (voir _choix_ia)."""
     return _appeler_ia_reformulation_slide(demande)
 
 
