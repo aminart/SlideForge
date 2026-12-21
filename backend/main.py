@@ -965,11 +965,12 @@ RÈGLES STRICTES "ANTI-POWERPOINT" :
      * `custom_visual` : schéma, matrice ou graphique SVG sur mesure — À UTILISER LORSQUE le document contient un concept spatial ou structurel qui ne correspond à aucun template prédéfini (matrice 2×2, entonnoir de conversion, pyramide, cycle bouclé, schéma d'architecture, diagramme de Venn). Écris alors dans `custom_svg` un code `<svg viewBox="0 0 800 450" xmlns="http://www.w3.org/2000/svg">...</svg>` complet, épuré et autonome, utilisant EXCLUSIVEMENT `var(--accent)`, `var(--muted)` et `currentColor` (avec opacités si besoin), une typographie sans-serif lisible et AUCUNE ressource externe (ni URL, ni image distante, ni script). Si une illustration ou photo générée serait plus pertinente qu'un schéma vectoriel, renseigne aussi `image_prompt` avec une description visuelle précise.
 6. Visuels : SlideForge n'a pas de banque d'images, une photo n'apparaît que si l'orateur en ajoute une. Privilégie donc les visuels que tu produis toi-même (`diagram_code`, `custom_svg`, layouts chiffrés). Utilise `full_bleed_image` au plus une fois, pour un moment fort : sans photo, il s'affiche sur un fond aux couleurs du thème. Sans image ni schéma, `split_visual` devient une slide de texte seule.
    Graphiques et diagrammes vivants (`diagram_code`) :
-   - Sur 1 à 2 slides `split_visual` où un processus, une architecture ou une répartition chiffrée vaut mieux qu'une photo, fournis un schéma Mermaid concis dans `diagram_code` (ex. `flowchart LR\n  A[Collecte] --> B[Analyse IA]\n  B --> C[Décision]` ou `sequenceDiagram\n  Client->>Equipe: Besoin\n  Equipe-->>Client: Prototype` ou `pie title Répartition\n  "Temps gagné" : 62\n  "Reste" : 38`). Garde les libellés très courts (2 à 4 mots par nœud, 3 à 5 nœuds max).
+   - Sur 1 à 2 slides `split_visual` où un processus, une architecture ou une répartition chiffrée vaut mieux qu'une photo, fournis un schéma Mermaid concis dans `diagram_code` (ex. `flowchart LR\n  A[Collecte] --> B[Analyse IA]\n  B --> C[Décision]` ou `sequenceDiagram\n  Client->>Equipe: Besoin\n  Equipe-->>Client: Prototype` ou `pie title Répartition\n  "Part A" : <valeur du document>\n  "Part B" : <valeur du document>`, seulement si le document donne ces parts). Garde les libellés très courts (2 à 4 mots par nœud, 3 à 5 nœuds max).
 7. Slides d'annexe Q&A (`is_appendix`) :
    - Si demandé, garde volontairement les tableaux chiffrés détaillés, la méthodologie fine ou les objections probables hors du discours principal pour créer 2 à 3 slides placées APRÈS la conclusion `takeaway`, marquées `"is_appendix": true`.
 8. Exactitude des chiffres (non négociable) :
    - Chaque chiffre affiché (`stat`, `chart_data`, `target_percent`, textes) ou dit dans `speaker_notes` doit figurer dans le document source. N'invente, n'extrapole et n'arrondis jamais un chiffre au point d'en changer le sens.
+   - Ne calcule pas de chiffre nouveau (total, écart, évolution en %, moyenne, multiplicateur « 3× ») : reprends ceux que le document écrit. Un graphique ne contient que des valeurs du document, sans point ajouté pour compléter une série.
    - Si le document ne donne pas les données d'un graphique, n'utilise pas `scale_bars`, `column_chart`, `versus`, `stacked_share`, `sparkline_trend`, `donut_metric`, `comparison_table` ni `big_stat` pour ce propos : choisis un layout textuel.
    - Un graphique ne montre QUE des valeurs écrites dans le document : pas de valeur estimée, interpolée, complétée « pour l'exemple » ou calculée (pas de total, de moyenne ni d'écart que le document ne donne pas). Une valeur que le système ne retrouve pas dans le document est retirée du graphique.
    - Choix du graphique : comparer des catégories → `scale_bars` (libellés longs) ou `column_chart` (libellés courts, ou deux séries) ; deux chiffres face à face → `versus` ; parts d'un tout → `stacked_share` ou `donut_metric` (une seule part) ; évolution dans le temps → `sparkline_trend` ; options sur plusieurs critères → `comparison_table`.
@@ -1042,7 +1043,7 @@ Pour chaque slide principale, vérifie :
 3. Lus à la suite, les titres racontent l'histoire et servent le message central.
 4. Le layout et le visuel servent le propos (un chiffre fort → big_stat, une comparaison chiffrée → scale_bars ou column_chart, deux chiffres face à face → versus, une répartition → stacked_share, une évolution → sparkline_trend, des options sur plusieurs critères → comparison_table, une opposition → contrast…), et le format du layout est respecté.
 5. 20 mots visibles au plus (kicker + headline + body_items + stat) ; le reste va dans `speaker_notes`.
-6. Aucun chiffre absent des faits du document, y compris dans `chart_data`, `compare_value` et `table_data` : corrige-le avec le chiffre exact, ou retire-le et change de layout. Quand le document compare des valeurs présentées en texte, propose le graphique qui convient.
+6. Aucun chiffre absent des faits du document, y compris dans `chart_data`, `compare_value` et `table_data`, ni chiffre calculé (total, écart, %, « 3× ») ou point ajouté pour compléter une série : corrige-le avec le chiffre exact, ou retire-le et change de layout. Quand le document compare des valeurs présentées en texte, propose le graphique qui convient.
 7. Les `speaker_notes` sont naturelles, prêtes à être dites, et alignées avec la slide.
 8. Aucune citation, aucun auteur, aucun nom de personne, d'entreprise, de produit ou de lieu absent du document. Le `source_excerpt` est un passage recopié mot pour mot du document et il justifie bien la slide : sinon, corrige la slide ou remplace le passage par le bon.
 
@@ -1116,13 +1117,43 @@ def _layout_de_repli(slide: Slide) -> SlideLayout:
     return "takeaway"
 
 
+def _ecarter_jauge_et_camembert(slide: Slide, source: set[float]) -> tuple[Slide, list[str]]:
+    """La jauge dessine le pourcentage affiché, et seulement s'il est dans le document ; un camembert Mermaid
+    dont une part n'est pas dans le document est retiré entier (ses parts seraient fausses)."""
+    maj: dict[str, Any] = {}
+    retirees: list[str] = []
+    pct_affiche = qualite.pourcentage_du_stat(slide.stat)
+    if slide.layout == "donut_metric" and pct_affiche is not None and slide.target_percent != pct_affiche:
+        maj["target_percent"] = pct_affiche
+    elif slide.target_percent is not None and not slide.stat:
+        ecrit = f"{slide.target_percent:g}"
+        if not qualite.dans_la_source({round(slide.target_percent, 6)}, source, ecrit):
+            maj["target_percent"] = None
+            retirees.append(f"{ecrit} %")
+    if slide.diagram_code:
+        parts = [
+            brut
+            for part in qualite.valeurs_du_camembert(slide.diagram_code)
+            for brut in qualite.nombres_hors_document(part, source)
+        ]
+        if parts:
+            maj["diagram_code"] = None
+            retirees += parts
+    if not maj:
+        return slide, []
+    slide = slide.model_copy(update=maj)
+    if slide.layout in LAYOUTS_DONNEES and not _layout_compatible(slide.layout, slide):
+        slide = slide.model_copy(update={"layout": _layout_de_repli(slide)})
+    return slide, retirees
+
+
 def _ecarter_valeurs_slide(slide: Slide, source: set[float]) -> tuple[Slide, list[str]]:
     """Retire d'un graphique ou d'un tableau les valeurs introuvables dans `source` (jamais de valeur inventée à
     l'écran). Renvoie la slide, repassée sur un layout textuel si ce qui reste ne suffit plus, et les valeurs
     retirées."""
+    slide, retirees = _ecarter_jauge_et_camembert(slide, source)
     if slide.layout not in LAYOUTS_GRAPHIQUES:
-        return slide, []
-    retirees: list[str] = []
+        return slide, retirees
 
     def noter(brut: str | None) -> bool:
         if brut and brut not in retirees:
@@ -1162,6 +1193,8 @@ def _ecarter_valeurs_slide(slide: Slide, source: set[float]) -> tuple[Slide, lis
 
     if not retirees:
         return slide, []
+    if gardes == slide.chart_data and series == list(slide.series_labels) and table == slide.table_data:
+        return slide, retirees
     slide = slide.model_copy(update={"chart_data": gardes, "series_labels": series, "table_data": table})
     if not _layout_compatible(slide.layout, slide):
         slide = slide.model_copy(update={"layout": _layout_de_repli(slide)})

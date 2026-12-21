@@ -2,6 +2,8 @@
 structure de layout incomplète. Ils servent à la relecture automatique et aux alertes affichées dans l'atelier."""
 from __future__ import annotations
 
+import bisect
+import math
 import re
 import unicodedata
 from functools import lru_cache
@@ -9,14 +11,15 @@ from typing import Any, Iterable
 
 MOTS_MAX_SLIDE = 20
 MOTS_MAX_TITRE = 9
-# Les petits entiers (« 3 leviers », « étape 2 ») ne sont pas vérifiés dans le texte courant.
+# Les petits entiers (« 3 leviers », « étape 2 ») ne sont pas vérifiés dans le texte courant, sauf s'ils portent
+# une unité ou un multiplicateur (« 7 % », « 3× », « 8 M€ ») : là, c'est bien une donnée.
 PETIT_ENTIER_MAX = 10
 
 _ESPACES = "\u00a0\u202f\u2009 "
 _NOMBRE = re.compile(
     r"(?<![\w.,])(?P<base>[-+\u2212]?\d+(?:[" + _ESPACES + r"]\d{3}(?!\d))*(?:[.,]\d+)*)"
     r"(?:\s?(?P<mult>k|K|M|Md|Mds|B|bn|Bn|millions?|milliards?|billions?|thousands?|milliers?)\b)?"
-    r"(?:\s?(?:%|€|\$|×))?"
+    r"(?:\s?(?P<unite>%|€|\$|×))?"
 )
 _MULTIPLICATEURS = {
     "k": 1e3, "K": 1e3, "thousand": 1e3, "thousands": 1e3, "millier": 1e3, "milliers": 1e3,
@@ -130,10 +133,57 @@ def _nombres_a_verifier(texte: str, ignorer_petits_entiers: bool) -> list[tuple[
         valeurs = _valeurs_avec_multiplicateur(corr)
         if not valeurs:
             continue
-        if ignorer_petits_entiers and all(float(v).is_integer() and abs(v) <= PETIT_ENTIER_MAX for v in valeurs):
+        donnee = bool(corr.group("unite") or corr.group("mult"))
+        petit = all(float(v).is_integer() and abs(v) <= PETIT_ENTIER_MAX for v in valeurs)
+        if ignorer_petits_entiers and petit and not donnee:
             continue
         trouves.append((corr.group(0).strip(), valeurs))
     return trouves
+
+
+def _chiffres_significatifs(ecrit: str) -> int:
+    """« 1 230 » → 3, « 41,7 % » → 3, « 40 » → 1 : les zéros de tête et de fin ne comptent pas."""
+    return len(re.sub(r"\D", "", ecrit).lstrip("0").rstrip("0"))
+
+
+_TRIES: list[tuple[set[float], list[float]]] = []
+
+
+def _valeurs_triees(source: set[float]) -> list[float]:
+    """Valeurs absolues du document, triées (gardées pour les quelques derniers documents)."""
+    for connu, triees in _TRIES:
+        if connu is source:
+            return triees
+    triees = sorted({abs(v) for v in source if v})
+    _TRIES.insert(0, (source, triees))
+    del _TRIES[4:]
+    return triees
+
+
+def dans_la_source(valeurs: set[float], source: set[float], ecrit: str = "") -> bool:
+    """Le nombre figure-t-il dans le document ? Exactement, ou arrondi honnêtement quand il est écrit avec au moins
+    2 chiffres significatifs (« 1,23 M€ » pour 1 234 567 €, « 42 % » pour 41,7 %). « 40 » ou « 2× » : exacts."""
+    absolus = {abs(v) for v in valeurs}
+    if valeurs & source or absolus & source:
+        return True
+    chiffres = _chiffres_significatifs(ecrit)
+    if chiffres < 2:
+        return False
+    triees = _valeurs_triees(source)
+    for valeur in absolus:
+        if valeur == 0:
+            continue
+        # Un nombre du document qui, arrondi à `chiffres` chiffres significatifs, donne `valeur`.
+        demi_pas = 0.5 * 10 ** (math.floor(math.log10(valeur)) - chiffres + 1) * (1 + 1e-9)
+        debut = bisect.bisect_left(triees, valeur - demi_pas)
+        if debut < len(triees) and triees[debut] <= valeur + demi_pas:
+            return True
+    return False
+
+
+def valeurs_du_camembert(code: str | None) -> list[str]:
+    """Les parts d'un camembert Mermaid (`"Label" : 62`) : des données, vérifiées même petites."""
+    return re.findall(r'^\s*"[^"]*"\s*:\s*([-+]?\d+(?:[.,]\d+)?)\s*$', code or "", flags=re.MULTILINE)
 
 
 def _champ(item: Any, cle: str) -> Any:
@@ -145,7 +195,7 @@ def nombres_hors_document(texte: str, source: set[float], ignorer_petits_entiers
     return [
         brut
         for brut, valeurs in _nombres_a_verifier(texte, ignorer_petits_entiers)
-        if not (valeurs & source or {abs(v) for v in valeurs} & source)
+        if not dans_la_source(valeurs, source, brut)
     ]
 
 
@@ -153,13 +203,21 @@ def valeur_hors_document(valeur: Any, affiche: Any, source: set[float]) -> str |
     """La valeur d'un graphique telle qu'affichée, si le document ne la contient pas (sinon None). Le texte affiché
     fait foi (« 1,4 M€ » couvre 1 400 000) ; sans nombre dans le texte affiché, c'est la valeur numérique."""
     affiche = str(affiche or "").strip()
-    if affiche and _nombres_a_verifier(affiche, False):
+    nombre = isinstance(valeur, (int, float)) and not isinstance(valeur, bool)
+    lu = {round(float(valeur), 6)} if nombre else set()
+    ecrit = f"{valeur:g}" if nombre else ""
+    lus_affiches = _nombres_a_verifier(affiche, False) if affiche else []
+    if lus_affiches:
         absents = nombres_hors_document(affiche, source)
-        return absents[0] if absents else None
-    if isinstance(valeur, (int, float)) and not isinstance(valeur, bool):
-        if round(float(valeur), 6) in source or round(abs(float(valeur)), 6) in source:
-            return None
-        return f"{valeur:g}"
+        if absents:
+            return absents[0]
+        # La longueur de la barre vient de `value` : elle doit correspondre au chiffre affiché (ou au document).
+        lectures: set[float] = set().union(*(v for _, v in lus_affiches))
+        if nombre and not dans_la_source(lu, lectures, ecrit) and not dans_la_source(lu, source, ecrit):
+            return ecrit
+        return None
+    if nombre and not dans_la_source(lu, source, ecrit):
+        return ecrit
     return None
 
 
@@ -187,7 +245,7 @@ def chiffres_absents(slide: dict[str, Any], source: set[float] | None) -> list[s
 
     def verifier(texte: str, ignorer_petits: bool) -> None:
         for brut, valeurs in _nombres_a_verifier(texte, ignorer_petits):
-            if valeurs & source or {abs(v) for v in valeurs} & source:
+            if dans_la_source(valeurs, source, brut):
                 continue
             if brut not in absents:
                 absents.append(brut)
@@ -206,12 +264,14 @@ def chiffres_absents(slide: dict[str, Any], source: set[float] | None) -> list[s
         verifier(cellule, False)
     for texte in libelles + list(slide.get("series_labels") or []):
         verifier(texte, True)
+    for part in valeurs_du_camembert(slide.get("diagram_code")):
+        verifier(part, False)
     verifier(slide.get("diagram_code") or "", True)
     for texte in textes_svg(slide.get("custom_svg") or ""):
         verifier(texte, True)
     pct = slide.get("target_percent")
     if isinstance(pct, (int, float)) and not slide.get("stat"):
-        if round(float(pct), 6) not in source:
+        if not dans_la_source({round(float(pct), 6)}, source, f"{pct:g}"):
             texte_pct = f"{pct:g} %"
             if texte_pct not in absents:
                 absents.append(texte_pct)

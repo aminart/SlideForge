@@ -11,13 +11,16 @@
 
 ### Corrigé
 
+- Vérification des chiffres plus fine : les petits chiffres avec unité (« 7 % », « 3× ») sont vérifiés, la
+  longueur d'une barre doit correspondre au chiffre affiché, les parts d'un camembert sont vérifiées même petites,
+  et un arrondi honnête (« 1,23 M€ » pour 1 234 567 €) n'est plus signalé. La jauge dessine le pourcentage affiché,
+  et un camembert ou une jauge aux valeurs absentes du document est retiré. L'IA a pour consigne de ne calculer
+  aucun chiffre nouveau (total, écart, évolution en %).
 - Un graphique ne montre plus de valeur absente du document : après la relecture, chaque valeur introuvable est
   retirée (la slide repasse en texte s'il ne reste pas assez de données) et signalée dans la revue. Les chiffres
   des tableaux, des schémas Mermaid et des dessins SVG sont aussi vérifiés.
 - L'atelier n'affiche plus de valeurs d'exemple (42, 68, 95, 75 %…) dans un graphique vide : un emplacement
   « Données à ajouter » les remplace, et changer de mise en page n'invente plus de chiffres.
-### Corrigé
-
 - Texte qui sortait des blocs ou était coupé sur les slides générées. L'atelier réduit désormais le texte trop
   long comme l'export (il ne faisait que le signaler), et les titres en cours d'édition ne sont plus écrasés à
   quelques lignes. À l'export, un contenu centré qui débordait en haut et en bas est repéré et réduit.
