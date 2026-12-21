@@ -2,6 +2,15 @@
 
 ## [Non publié]
 
+### Corrigé
+
+- Moins de chiffres inventés dans les slides générées. Un graphique (barres, courbe, jauge, camembert) dont les
+  valeurs ne sont pas dans le document est retiré après la relecture et la slide passe en texte (compté dans les
+  corrections annoncées à la fin de la génération). La vérification couvre aussi les parts des camemberts, les textes des schémas sur
+  mesure, les années des graphiques, la longueur des barres et les petits chiffres avec unité (« 7 % », « 3× »).
+  Un arrondi honnête (« 1,23 M€ » pour 1 234 567 €) n'est plus signalé. L'IA a pour consigne de ne calculer
+  aucun chiffre nouveau (total, écart, évolution en %).
+
 ## [0.3.0] — 2026-12-21
 
 ### Modifié

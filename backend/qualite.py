@@ -2,6 +2,8 @@
 structure de layout incomplète. Ils servent à la relecture automatique et aux alertes affichées dans l'atelier."""
 from __future__ import annotations
 
+import bisect
+import math
 import re
 import unicodedata
 from functools import lru_cache
@@ -9,14 +11,15 @@ from typing import Any, Iterable
 
 MOTS_MAX_SLIDE = 20
 MOTS_MAX_TITRE = 9
-# Les petits entiers (« 3 leviers », « étape 2 ») ne sont pas vérifiés dans le texte courant.
+# Les petits entiers (« 3 leviers », « étape 2 ») ne sont pas vérifiés dans le texte courant, sauf s'ils portent
+# une unité ou un multiplicateur (« 5 % », « 3× », « 8 M€ ») : là, c'est bien une donnée.
 PETIT_ENTIER_MAX = 10
 
 _ESPACES = "\u00a0\u202f\u2009 "
 _NOMBRE = re.compile(
     r"(?<![\w.,])(?P<base>[-+\u2212]?\d+(?:[" + _ESPACES + r"]\d{3}(?!\d))*(?:[.,]\d+)*)"
     r"(?:\s?(?P<mult>k|K|M|Md|Mds|B|bn|Bn|millions?|milliards?|billions?|thousands?|milliers?)\b)?"
-    r"(?:\s?(?:%|€|\$|×))?"
+    r"(?:\s?(?P<unite>%|€|\$|×))?"
 )
 _MULTIPLICATEURS = {
     "k": 1e3, "K": 1e3, "thousand": 1e3, "thousands": 1e3, "millier": 1e3, "milliers": 1e3,
@@ -114,57 +117,145 @@ def nombres_du_texte(texte: str) -> set[float]:
     return valeurs
 
 
-def _nombres_a_verifier(texte: str, ignorer_petits_entiers: bool) -> list[tuple[str, set[float]]]:
-    trouves: list[tuple[str, set[float]]] = []
+def _chiffres_significatifs(base: str) -> int:
+    """« 1 230 » → 3, « 41,7 » → 3, « 40 » → 1 : les zéros de tête et de fin ne comptent pas."""
+    return len(re.sub(r"\D", "", base).lstrip("0").rstrip("0"))
+
+
+_TRIES: list[tuple[set[float], list[float]]] = []
+
+
+def _valeurs_triees(source: set[float]) -> list[float]:
+    """Valeurs absolues du document, triées (gardées pour les quelques derniers documents)."""
+    for connu, triees in _TRIES:
+        if connu is source:
+            return triees
+    triees = sorted({abs(v) for v in source if v})
+    _TRIES.insert(0, (source, triees))
+    del _TRIES[4:]
+    return triees
+
+
+def dans_la_source(valeurs: set[float], source: set[float], chiffres: int = 0) -> bool:
+    """Le nombre figure-t-il dans le document ? Exactement, ou arrondi honnêtement quand il est écrit avec au moins
+    2 chiffres significatifs (« 1,23 M » pour 1 234 567, « 42 % » pour 41,7 %). « 40 » ou « 2× » doivent être exacts."""
+    absolus = {abs(v) for v in valeurs}
+    if valeurs & source or absolus & source:
+        return True
+    if chiffres < 2:
+        return False
+    triees = _valeurs_triees(source)
+    for valeur in absolus:
+        if valeur == 0:
+            continue
+        # Tout nombre du document qui, arrondi à `chiffres` chiffres significatifs, donne `valeur`.
+        demi_pas = 0.5 * 10 ** (math.floor(math.log10(valeur)) - chiffres + 1)
+        debut = bisect.bisect_left(triees, valeur - demi_pas * (1 + 1e-9))
+        if debut < len(triees) and triees[debut] <= valeur + demi_pas * (1 + 1e-9):
+            return True
+    return False
+
+
+def _nombres_a_verifier(texte: str, ignorer_petits_entiers: bool) -> list[tuple[str, set[float], int]]:
+    trouves: list[tuple[str, set[float], int]] = []
     for corr in _NOMBRE.finditer(texte or ""):
         valeurs = _valeurs_avec_multiplicateur(corr)
         if not valeurs:
             continue
-        if ignorer_petits_entiers and all(float(v).is_integer() and abs(v) <= PETIT_ENTIER_MAX for v in valeurs):
+        donnee = bool(corr.group("unite") or corr.group("mult"))
+        petit = all(float(v).is_integer() and abs(v) <= PETIT_ENTIER_MAX for v in valeurs)
+        if ignorer_petits_entiers and petit and not donnee:
             continue
-        trouves.append((corr.group(0).strip(), valeurs))
+        trouves.append((corr.group(0).strip(), valeurs, _chiffres_significatifs(corr.group("base"))))
     return trouves
 
 
+def _champ(item: Any, nom: str, defaut: Any = None) -> Any:
+    return item.get(nom, defaut) if isinstance(item, dict) else getattr(item, nom, defaut)
+
+
+def textes_du_svg(svg: str | None) -> str:
+    """Le texte affiché par un SVG (balises <text>), sans les coordonnées ni les attributs."""
+    morceaux = re.findall(r"<text\b[^>]*>(.*?)</text>", svg or "", flags=re.IGNORECASE | re.DOTALL)
+    return "\n".join(re.sub(r"<[^>]+>", " ", m) for m in morceaux)
+
+
+def valeurs_du_schema(code: str | None) -> list[str]:
+    """Les parts d'un camembert Mermaid (`"Label" : 62`) : des données, vérifiées même petites."""
+    return re.findall(r'^\s*"[^"]*"\s*:\s*([-+]?\d+(?:[.,]\d+)?)\s*$', code or "", flags=re.MULTILINE)
+
+
+def chiffres_absents_du_texte(texte: str, source: set[float], ignorer_petits: bool) -> list[str]:
+    return [
+        brut
+        for brut, valeurs, chiffres in _nombres_a_verifier(texte, ignorer_petits)
+        if not dans_la_source(valeurs, source, chiffres)
+    ]
+
+
+def chiffres_absents_du_graphique(slide: dict[str, Any], source: set[float]) -> list[str]:
+    """Valeurs des barres et des courbes absentes du document. La longueur d'une barre vient de `value` : elle doit
+    aussi correspondre au chiffre affiché ou au document."""
+    absents: list[str] = []
+    for item in slide.get("chart_data") or []:
+        valeur = _champ(item, "value")
+        affiche = str(_champ(item, "display_value", "") or "")
+        if affiche:
+            absents += chiffres_absents_du_texte(affiche, source, False)
+        if isinstance(valeur, (int, float)) and not isinstance(valeur, bool):
+            ecrit = f"{valeur:g}"
+            lu = {round(float(valeur), 6)}
+            lectures_affichees: set[float] = set()
+            for _, valeurs, _ in _nombres_a_verifier(affiche, False):
+                lectures_affichees |= valeurs
+            coherente = dans_la_source(lu, lectures_affichees, _chiffres_significatifs(ecrit)) if affiche else False
+            if not coherente and not dans_la_source(lu, source, _chiffres_significatifs(ecrit)):
+                absents.append(ecrit)
+        absents += chiffres_absents_du_texte(str(_champ(item, "label", "") or ""), source, True)
+    return list(dict.fromkeys(absents))
+
+
+def chiffres_absents_du_schema(slide: dict[str, Any], source: set[float]) -> list[str]:
+    """Chiffres d'un schéma Mermaid ou d'un SVG sur mesure absents du document."""
+    absents: list[str] = []
+    for part in valeurs_du_schema(slide.get("diagram_code")):
+        absents += chiffres_absents_du_texte(part, source, False)
+    absents += chiffres_absents_du_texte(slide.get("diagram_code") or "", source, True)
+    absents += chiffres_absents_du_texte(textes_du_svg(slide.get("custom_svg")), source, True)
+    return list(dict.fromkeys(absents))
+
+
+def jauge_absente(slide: dict[str, Any], source: set[float]) -> str | None:
+    """Pourcentage de la jauge absent du document (quand aucun chiffre affiché ne le porte)."""
+    pct = slide.get("target_percent")
+    if not isinstance(pct, (int, float)) or slide.get("stat"):
+        return None
+    ecrit = f"{pct:g}"
+    if dans_la_source({round(float(pct), 6)}, source, _chiffres_significatifs(ecrit)):
+        return None
+    return f"{ecrit} %"
+
+
 def chiffres_absents(slide: dict[str, Any], source: set[float] | None) -> list[str]:
-    """Chiffres de la slide (texte, données de graphique, notes) introuvables dans le document source.
+    """Chiffres de la slide (texte, graphique, schéma, notes) introuvables dans le document source.
     `source` vide : le document n'a aucun chiffre, donc tout chiffre est à vérifier ; None : pas de contrôle."""
     if source is None:
         return []
     absents: list[str] = []
-
-    def verifier(texte: str, ignorer_petits: bool) -> None:
-        for brut, valeurs in _nombres_a_verifier(texte, ignorer_petits):
-            if valeurs & source or {abs(v) for v in valeurs} & source:
-                continue
-            if brut not in absents:
-                absents.append(brut)
-
-    verifier(slide.get("stat") or "", False)
-    for item in slide.get("chart_data") or []:
-        valeur = item.get("value") if isinstance(item, dict) else getattr(item, "value", None)
-        affiche = item.get("display_value") if isinstance(item, dict) else getattr(item, "display_value", "")
-        if affiche:
-            verifier(str(affiche), False)
-        elif isinstance(valeur, (int, float)) and round(float(valeur), 6) not in source:
-            texte_valeur = f"{valeur:g}"
-            if texte_valeur not in absents:
-                absents.append(texte_valeur)
-    pct = slide.get("target_percent")
-    if isinstance(pct, (int, float)) and not slide.get("stat"):
-        if round(float(pct), 6) not in source:
-            texte_pct = f"{pct:g} %"
-            if texte_pct not in absents:
-                absents.append(texte_pct)
-    textes_courants: Iterable[str] = [
+    absents += chiffres_absents_du_texte(slide.get("stat") or "", source, False)
+    absents += chiffres_absents_du_graphique(slide, source)
+    jauge = jauge_absente(slide, source)
+    if jauge:
+        absents.append(jauge)
+    absents += chiffres_absents_du_schema(slide, source)
+    for texte in (
         slide.get("kicker") or "",
         slide.get("headline") or "",
         *(slide.get("body_items") or []),
         slide.get("speaker_notes") or "",
-    ]
-    for texte in textes_courants:
-        verifier(texte, True)
-    return absents
+    ):
+        absents += chiffres_absents_du_texte(texte, source, True)
+    return list(dict.fromkeys(absents))
 
 
 def mots_visibles(slide: dict[str, Any]) -> int:

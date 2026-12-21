@@ -761,11 +761,12 @@ RÈGLES STRICTES "ANTI-POWERPOINT" :
      * `custom_visual` : schéma, matrice ou graphique SVG sur mesure — À UTILISER LORSQUE le document contient un concept spatial ou structurel qui ne correspond à aucun template prédéfini (matrice 2×2, entonnoir de conversion, pyramide, cycle bouclé, schéma d'architecture, diagramme de Venn). Écris alors dans `custom_svg` un code `<svg viewBox="0 0 800 450" xmlns="http://www.w3.org/2000/svg">...</svg>` complet, épuré et autonome, utilisant EXCLUSIVEMENT `var(--accent)`, `var(--muted)` et `currentColor` (avec opacités si besoin), une typographie sans-serif lisible et AUCUNE ressource externe (ni URL, ni image distante, ni script). Si une illustration ou photo générée serait plus pertinente qu'un schéma vectoriel, renseigne aussi `image_prompt` avec une description visuelle précise.
 6. Visuels : SlideForge n'a pas de banque d'images, une photo n'apparaît que si l'orateur en ajoute une. Privilégie donc les visuels que tu produis toi-même (`diagram_code`, `custom_svg`, layouts chiffrés). Utilise `full_bleed_image` au plus une fois, pour un moment fort : sans photo, il s'affiche sur un fond aux couleurs du thème. Sans image ni schéma, `split_visual` devient une slide de texte seule.
    Graphiques et diagrammes vivants (`diagram_code`) :
-   - Sur 1 à 2 slides `split_visual` où un processus, une architecture ou une répartition chiffrée vaut mieux qu'une photo, fournis un schéma Mermaid concis dans `diagram_code` (ex. `flowchart LR\n  A[Collecte] --> B[Analyse IA]\n  B --> C[Décision]` ou `sequenceDiagram\n  Client->>Equipe: Besoin\n  Equipe-->>Client: Prototype` ou `pie title Répartition\n  "Temps gagné" : 62\n  "Reste" : 38`). Garde les libellés très courts (2 à 4 mots par nœud, 3 à 5 nœuds max).
+   - Sur 1 à 2 slides `split_visual` où un processus, une architecture ou une répartition chiffrée vaut mieux qu'une photo, fournis un schéma Mermaid concis dans `diagram_code` (ex. `flowchart LR\n  A[Collecte] --> B[Analyse IA]\n  B --> C[Décision]` ou `sequenceDiagram\n  Client->>Equipe: Besoin\n  Equipe-->>Client: Prototype` ou `pie title Répartition\n  "Part A" : <valeur du document>\n  "Part B" : <valeur du document>`, seulement si le document donne ces parts). Garde les libellés très courts (2 à 4 mots par nœud, 3 à 5 nœuds max).
 7. Slides d'annexe Q&A (`is_appendix`) :
    - Si demandé, garde volontairement les tableaux chiffrés détaillés, la méthodologie fine ou les objections probables hors du discours principal pour créer 2 à 3 slides placées APRÈS la conclusion `takeaway`, marquées `"is_appendix": true`.
 8. Exactitude des chiffres (non négociable) :
    - Chaque chiffre affiché (`stat`, `chart_data`, `target_percent`, textes) ou dit dans `speaker_notes` doit figurer dans le document source. N'invente, n'extrapole et n'arrondis jamais un chiffre au point d'en changer le sens.
+   - Ne calcule pas de chiffre nouveau (total, écart, évolution en %, moyenne, multiplicateur « 3× ») : reprends ceux que le document écrit. Un graphique (`chart_data`, parts d'un `pie`, textes d'un `custom_svg`) ne contient que des valeurs du document, sans point ajouté pour compléter une série. Un graphique dont les valeurs ne sont pas dans le document est retiré automatiquement.
    - Si le document ne donne pas les données d'un graphique, n'utilise pas `scale_bars`, `sparkline_trend`, `donut_metric` ni `big_stat` pour ce propos : choisis un layout textuel.
    - Pas de chiffre ne veut pas dire pas de risque : n'invente ni citation, ni auteur, ni nom de personne, d'entreprise, de produit ou de lieu. Une slide `quote` reprend une phrase réellement présente dans le document (raccourcie au besoin, jamais réécrite) et son auteur tel qu'il y est nommé ; sinon, choisis un autre layout.
    - Pour chaque slide principale (sauf l'ouverture), recopie dans `source_excerpt` le passage du document qui la justifie, MOT POUR MOT et dans la langue du document (40 mots au plus, sans le reformuler ni le traduire). Pour une citation traduite, c'est la phrase originale.
@@ -834,7 +835,7 @@ Pour chaque slide principale, vérifie :
 3. Lus à la suite, les titres racontent l'histoire et servent le message central.
 4. Le layout et le visuel servent le propos (un chiffre fort → big_stat, une comparaison chiffrée → scale_bars, une évolution → sparkline_trend, une opposition → contrast…), et le format du layout est respecté.
 5. 20 mots visibles au plus (kicker + headline + body_items + stat) ; le reste va dans `speaker_notes`.
-6. Aucun chiffre absent des faits du document : corrige-le avec le chiffre exact, ou retire-le et change de layout.
+6. Aucun chiffre absent des faits du document, y compris un chiffre calculé (total, écart, %, « 3× ») ou un point de graphique ajouté pour compléter une série : corrige-le avec le chiffre exact, ou retire-le et change de layout.
 7. Les `speaker_notes` sont naturelles, prêtes à être dites, et alignées avec la slide.
 8. Aucune citation, aucun auteur, aucun nom de personne, d'entreprise, de produit ou de lieu absent du document. Le `source_excerpt` est un passage recopié mot pour mot du document et il justifie bien la slide : sinon, corrige la slide ou remplace le passage par le bon.
 
@@ -1311,6 +1312,7 @@ def _appeler_ia_storyboard(
     source = qualite.nombres_du_texte(demande.markdown)
     langue = qualite.langue_courte(demande.language)
     storyboard = _relire_storyboard(storyboard, source, consignes, demande.markdown, langue, demande.theme_mode)
+    storyboard = _retirer_donnees_inventees(storyboard, source, langue, demande.theme_mode)
     return _avec_alertes(storyboard, source, langue, demande.markdown)
 
 
@@ -1416,6 +1418,49 @@ def _relire_storyboard(
         return storyboard
     corrige = _normaliser_storyboard(storyboard.model_copy(update={"slides": slides}), theme_mode)
     return corrige.model_copy(update={"review": revue})
+
+
+def _sans_donnees_inventees(slide: Slide, source: set[float]) -> tuple[Slide, bool]:
+    """Un graphique ou un schéma dont les valeurs ne sont pas dans le document est retiré : mieux vaut une slide
+    de texte qu'une courbe fausse. Les chiffres écrits dans le texte restent, signalés par une alerte."""
+    donnees = slide.model_dump()
+    maj: dict[str, Any] = {}
+    pct_affiche = qualite.pourcentage_du_stat(slide.stat)
+    if slide.layout == "donut_metric" and pct_affiche is not None and slide.target_percent != pct_affiche:
+        maj["target_percent"] = pct_affiche  # la jauge dessine le chiffre affiché, pas un autre
+    # Les valeurs décident ; un libellé seul (« 2027 ») ne fait qu'une alerte.
+    valeurs = {"chart_data": [{**item, "label": ""} for item in donnees.get("chart_data") or []]}
+    if slide.chart_data and qualite.chiffres_absents_du_graphique(valeurs, source):
+        maj["chart_data"] = []
+    if qualite.jauge_absente(donnees, source):
+        maj["target_percent"] = None
+    if slide.diagram_code and any(
+        qualite.chiffres_absents_du_texte(part, source, False) for part in qualite.valeurs_du_schema(slide.diagram_code)
+    ):
+        maj["diagram_code"] = None
+    retire = any(cle in maj and not maj[cle] for cle in ("chart_data", "target_percent", "diagram_code"))
+    return (slide.model_copy(update=maj) if maj else slide), retire
+
+
+def _retirer_donnees_inventees(
+    storyboard: Storyboard, source: set[float], langue: str, theme_mode: ThemeMode = "auto"
+) -> Storyboard:
+    slides: list[Slide] = []
+    notes: list[str] = []
+    for index, slide in enumerate(storyboard.slides):
+        propre, retire = _sans_donnees_inventees(slide, source)
+        slides.append(propre)
+        if retire:
+            notes.append(
+                f"Slide {index + 1}: chart removed, its values are not in the document"
+                if langue == "en"
+                else f"Slide {index + 1} : graphique retiré, ses valeurs ne sont pas dans le document"
+            )
+    if slides == list(storyboard.slides):
+        return storyboard
+    # Un layout chiffré resté sans données repasse sur un layout de texte.
+    corrige = _normaliser_storyboard(storyboard.model_copy(update={"slides": slides}), theme_mode)
+    return corrige.model_copy(update={"review": [*storyboard.review, *notes]})
 
 
 def _avec_alertes(storyboard: Storyboard, source: set[float], langue: str, markdown: str = "") -> Storyboard:
