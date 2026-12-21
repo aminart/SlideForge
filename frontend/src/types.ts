@@ -28,12 +28,30 @@ export interface Sante {
   version: string;
 }
 
+/** Un modèle d'une connexion de Studio Dock (Réglages › Modèles d'IA). */
+export interface ModeleIA {
+  connexion_id: string;
+  connexion: string;
+  modele: string;
+  local: boolean;
+}
+
 export interface EtatIA {
   configure: boolean;
   connexion?: string;
+  connexion_id?: string;
   modele?: string;
   local?: boolean;
+  /** « app » : choisi dans SlideForge ; « studiodock » : attribué par Studio Dock. */
+  source?: "app" | "studiodock";
+  /** Modèle attribué par Studio Dock, utilisé quand rien n'est choisi dans SlideForge. */
+  defaut?: { connexion: string; modele: string } | null;
+  /** Tous les modèles qu'on peut choisir. */
+  modeles?: ModeleIA[];
 }
+
+/** Modèle à utiliser ; null : revenir à celui de Studio Dock. */
+export type ChoixModeleIA = { connexion: string; modele: string } | null;
 
 export interface ImageExtrait {
   id: string;

@@ -16,6 +16,20 @@
   des tableaux, des schémas Mermaid et des dessins SVG sont aussi vérifiés.
 - L'atelier n'affiche plus de valeurs d'exemple (42, 68, 95, 75 %…) dans un graphique vide : un emplacement
   « Données à ajouter » les remplace, et changer de mise en page n'invente plus de chiffres.
+### Corrigé
+
+- Texte qui sortait des blocs ou était coupé sur les slides générées. L'atelier réduit désormais le texte trop
+  long comme l'export (il ne faisait que le signaler), et les titres en cours d'édition ne sont plus écrasés à
+  quelques lignes. À l'export, un contenu centré qui débordait en haut et en bas est repéré et réduit.
+  Le chiffre de la jauge tient dans l'anneau, les libellés des schémas passent à la ligne ou rapetissent au lieu
+  d'être tronqués ou de sortir de leurs cases, et le surtitre, les sources et les messages de conclusion ne sont
+  plus coupés dans l'atelier.
+### Ajouté
+
+- Choix du modèle d'IA dans Préparer : la liste propose tous les modèles des connexions de Studio Dock (en ligne ou
+  sur cet ordinateur). Le choix est gardé pour les prochaines présentations (`reglages.json`) et sert aussi à
+  reformuler une slide ; « Celui de Studio Dock » revient au modèle attribué à l'app. Nouveau point d'accès
+  `PUT /api/ia/modele` ; `/api/ia` liste les modèles disponibles, jamais la clé.
 
 ## [0.3.0] — 2026-12-21
 

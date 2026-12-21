@@ -504,6 +504,11 @@
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
+/* Dans une colonne flex, une zone de saisie ne doit jamais être écrasée : son texte serait coupé. */
+textarea.sf-edit {
+  flex-shrink: 0;
+}
+
 .sf-edit:hover {
   background: var(--s-edit-hover);
   border-color: var(--s-border);

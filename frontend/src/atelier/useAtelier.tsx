@@ -35,6 +35,7 @@ import {
   type StoryboardUI,
   type ThemeMode,
   type EtatIA,
+  type ChoixModeleIA,
   type ImageExtrait,
   type ExtractionInfo,
   type ProjetSlideForge,
@@ -46,6 +47,7 @@ import { useLang } from "../i18n";
 
 export interface AtelierProps {
   ia: EtatIA | null;
+  onChoisirModele: (choix: ChoixModeleIA) => Promise<void>;
   historiqueActifId: string | null;
   onHistoriqueActifChange: (id: string | null) => void;
   onHistoriqueModifie: () => void;
@@ -53,7 +55,7 @@ export interface AtelierProps {
 }
 
 export function useAtelier(props: AtelierProps) {
-  const { ia, historiqueActifId, onHistoriqueActifChange, onHistoriqueModifie, demandeOuverture } = props;
+  const { ia, onChoisirModele, historiqueActifId, onHistoriqueActifChange, onHistoriqueModifie, demandeOuverture } = props;
   const { lang, t } = useLang();
   const [etape, setEtape] = React.useState<Etape>(1);
 
@@ -1246,6 +1248,7 @@ export function useAtelier(props: AtelierProps) {
 
   return {
     ia,
+    onChoisirModele,
     historiqueActifId,
     onHistoriqueActifChange,
     onHistoriqueModifie,

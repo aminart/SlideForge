@@ -45,6 +45,14 @@ export const DICT = {
     step1: {
       aiWarning:
         "Aucun modèle d'IA n'est encore attribué à SlideForge. Configurez-le dans Studio Dock (Réglages › Modèles d'IA) avant de lancer la génération.",
+      aiChoose: "Choisissez un modèle d'IA ci-dessus avant de lancer la génération.",
+    },
+    ia: {
+      label: "Modèle d'IA",
+      defaultOption: (modele: string) => `Celui de Studio Dock (${modele})`,
+      placeholder: "Choisir un modèle…",
+      localGroup: (nom: string) => `${nom} (sur cet ordinateur)`,
+      help: "Gardé pour les prochaines présentations. Les modèles viennent de Studio Dock (Réglages › Modèles d'IA).",
     },
     audiences: {
       direction: { label: "Direction", detail: "Très synthétique, ROI & décisions" },
@@ -486,6 +494,14 @@ export const DICT = {
     step1: {
       aiWarning:
         "No AI model is assigned to SlideForge yet. Configure one in Studio Dock (Settings › AI Models) before generating.",
+      aiChoose: "Choose an AI model above before generating.",
+    },
+    ia: {
+      label: "AI model",
+      defaultOption: (modele: string) => `Studio Dock's choice (${modele})`,
+      placeholder: "Choose a model…",
+      localGroup: (nom: string) => `${nom} (on this computer)`,
+      help: "Kept for your next presentations. Models come from Studio Dock (Settings › AI Models).",
     },
     audiences: {
       direction: { label: "Executive", detail: "Ultra-concise, ROI & decisions" },
