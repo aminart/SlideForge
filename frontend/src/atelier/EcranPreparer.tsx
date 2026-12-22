@@ -1,5 +1,5 @@
 import React from "react";
-import { ADRESSES, AUDIENCES, DUREE_MAX, DUREE_MIN, DUREES, SLIDES_MAX, SLIDES_MIN, STYLES_DECK } from "../outils";
+import { ADRESSES, AUDIENCES, DUREE_MAX, DUREE_MIN, DUREES, LANGUES_SLIDES, SLIDES_MAX, SLIDES_MIN, STYLES_DECK } from "../outils";
 import { BarreChargement } from "../BarreChargement";
 import { ChoixModele } from "./ChoixModele";
 import { Icone, MessagesAtelier } from "./Petits";
@@ -28,6 +28,8 @@ export const EcranPreparer: React.FC<{ a: Atelier }> = ({ a }) => {
     consigneSupplementaire,
     setConsigneSupplementaire,
     durationMinutes,
+    langueSlides,
+    setLangueChoisie,
     includeAppendix,
     setIncludeAppendix,
     themeMode,
@@ -253,6 +255,30 @@ export const EcranPreparer: React.FC<{ a: Atelier }> = ({ a }) => {
           </div>
         )}
         <span className="text-[13px] text-ink-subtle">{t.ui.aboutSlides(nbSlides)}</span>
+      </div>
+
+      <div className="flex flex-col gap-2.5">
+        <span id="choix-langue" className="text-[15px] font-bold text-ink">
+          {t.ui.whichLanguage}
+        </span>
+        <div
+          className="nn-segmented h-11 w-full [&>button]:flex-1 [&>button]:text-[15px]"
+          role="group"
+          aria-labelledby="choix-langue"
+        >
+          {LANGUES_SLIDES.map((l) => (
+            <button
+              key={l.value}
+              type="button"
+              lang={l.value}
+              aria-pressed={langueSlides === l.value}
+              onClick={() => setLangueChoisie(l.value)}
+            >
+              {l.label}
+            </button>
+          ))}
+        </div>
+        <span className="text-[13px] text-ink-subtle">{t.ui.languageHelp}</span>
       </div>
 
       <div className="flex flex-col gap-2.5">

@@ -1,3 +1,4 @@
+import { type Lang } from "./i18n";
 import {
   type BgPattern,
   type CardStyle,
@@ -45,6 +46,12 @@ export const lireCouleurPrimaireNightNavy = (): string => {
   }
   return "#0F1D96";
 };
+
+/** Chaque langue s'écrit dans sa propre langue. */
+export const LANGUES_SLIDES: { value: Lang; label: string }[] = [
+  { value: "fr", label: "Français" },
+  { value: "en", label: "English" },
+];
 
 export const ADRESSES: Record<Page, string> = {
   presentations: "#/",
