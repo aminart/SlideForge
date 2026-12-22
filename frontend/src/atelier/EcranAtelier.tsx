@@ -1,9 +1,10 @@
 import React from "react";
-import { ApercuPalette, Icone, MenuActions, MessagesAtelier } from "./Petits";
+import { ApercuPalette, ChampImage, Icone, MenuActions, MessagesAtelier } from "./Petits";
 import { EditeurCustomVisual, EditeurChartData, EditeurDiagramme, EditeurTableau, PanneauReformulation } from "./Editeurs";
-import { LAYOUTS, LAYOUTS_CHART, STYLES_DECK, TRANSITIONS_DECK, estimerSecondesSlide, formaterDuree } from "../outils";
-import { MIME_IMAGE_GALERIE, SlideCanvas, type DeckTransition, type Slide, type SlideLayout } from "../SlideCanvas";
-import { SectionThemesPersonnalises } from "./ThemesPersonnalises";
+import { ChoixMiseEnPage } from "./ChoixMiseEnPage";
+import { LAYOUTS_CHART, STYLES_DECK, TRANSITIONS_DECK, estimerSecondesSlide, formaterDuree } from "../outils";
+import { MIME_IMAGE_GALERIE, SlideCanvas, type DeckTransition } from "../SlideCanvas";
+import { EditeurThemePersonnalise, SectionThemesPersonnalises } from "./ThemesPersonnalises";
 import { type Atelier } from "./useAtelier";
 
 /** Écran « Atelier » : miniatures, grande slide et réglages. */
@@ -40,6 +41,9 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
     selectionnerStyleIntegree,
     sauvegarderThemeBrouillon,
     supprimerThemePersonnalise,
+    footerText,
+    footerImage,
+    modifierPiedDePage,
     apparenceOuverte,
     setApparenceOuverte,
     menuExportOuvert,
@@ -92,6 +96,7 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
     renderMiniature,
   } = a;
   if (!storyboard) return null;
+  const themeEnEdition = editeurThemeOuvert ? themeBrouillon : null;
   return (
     <section className="flex flex-col gap-5">
       <div className="nn-page-head">
@@ -267,6 +272,8 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
               customAccent={customAccent}
               customTheme={themePersonnaliseActif}
               subtitleFallback={slideActiveIdx === 0 ? storyboard.subtitle : ""}
+              footerText={footerText}
+              footerImage={footerImage}
               editable
               onChange={(patch) => modifierSlideParUid(slideActive._uid, patch, false)}
               onError={setErreur}
@@ -278,20 +285,14 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
             />
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <label className="flex items-center gap-2 text-[13px] text-ink-muted">
-                {t.ui.layoutLabel}
-                <select
-                  className="nn-input w-auto"
-                  value={slideActive.layout}
-                  onChange={(e) => changerLayoutSlide(slideActive._uid, e.target.value as SlideLayout)}
-                >
-                  {LAYOUTS.map((l) => (
-                    <option key={l.value} value={l.value}>
-                      {t.layouts[l.value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <ChoixMiseEnPage
+                layout={slideActive.layout}
+                theme={slideActive.theme}
+                deckStyle={deckStyle}
+                customAccent={customAccent}
+                customTheme={themePersonnaliseActif}
+                onChoisir={(layout) => changerLayoutSlide(slideActive._uid, layout)}
+              />
               <div className="nn-segmented h-10" role="group" aria-label={t.step2.focusThemeAria}>
                 <button
                   type="button"
@@ -545,11 +546,11 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
           <aside
             id="panneau-apparence"
             aria-labelledby="titre-apparence"
-            className={`nn-card flex flex-col gap-5 p-5 lg:flex-none ${editeurThemeOuvert ? "lg:w-[560px]" : "lg:w-[340px]"}`}
+            className="nn-card flex flex-col gap-5 p-5 lg:w-[340px] lg:flex-none"
           >
             <div className="flex items-center justify-between gap-2">
               <h2 id="titre-apparence" className="m-0 text-[19px] font-bold text-ink">
-                {t.step2.appearance}
+                {themeEnEdition ? (themeEnEdition.id ? t.themes.editorEditTitle : t.themes.editorNewTitle) : t.step2.appearance}
               </h2>
               <button
                 type="button"
@@ -561,130 +562,162 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
               </button>
             </div>
 
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-bold text-ink">{t.ui.animPreview}</span>
-                <button
-                  type="button"
-                  className="nn-btn nn-btn-secondary h-8 px-3 text-[13px]"
-                  disabled={!apercuHtml}
-                  onClick={rejouerApercu}
-                >
-                  {t.ui.animReplay}
-                </button>
+            {themeEnEdition ? (
+              <EditeurThemePersonnalise
+                theme={themeEnEdition}
+                sauvegardeEnCours={sauvegardeThemeEnCours}
+                onChange={(patch) => {
+                  setThemeBrouillon((prev) => (prev ? { ...prev, ...patch } : prev));
+                  setHtmlObsolete(true);
+                }}
+                onEnregistrer={() => void sauvegarderThemeBrouillon()}
+                onFermer={() => {
+                  setEditeurThemeOuvert(false);
+                  setThemeBrouillon(null);
+                  setHtmlObsolete(true);
+                }}
+                onErreur={setErreur}
+              />
+            ) : (
+              <>
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-ink">{t.ui.animPreview}</span>
+                  <button
+                    type="button"
+                    className="nn-btn nn-btn-secondary h-8 px-3 text-[13px]"
+                    disabled={!apercuHtml}
+                    onClick={rejouerApercu}
+                  >
+                    {t.ui.animReplay}
+                  </button>
+                </div>
+                <div className="aspect-video w-full overflow-hidden rounded-md border border-line bg-surface-2">
+                  {apercuHtml && (
+                    <iframe
+                      ref={apercuFrameRef}
+                      title={t.ui.animPreview}
+                      srcDoc={apercuHtml}
+                      sandbox="allow-scripts"
+                      tabIndex={-1}
+                      className="pointer-events-none block h-full w-full border-0"
+                      onLoad={rejouerApercu}
+                    />
+                  )}
+                </div>
+                <span className="text-[13px] text-ink-subtle">{t.ui.animPreviewHelp}</span>
               </div>
-              <div className="aspect-video w-full overflow-hidden rounded-md border border-line bg-surface-2">
-                {apercuHtml && (
-                  <iframe
-                    ref={apercuFrameRef}
-                    title={t.ui.animPreview}
-                    srcDoc={apercuHtml}
-                    sandbox="allow-scripts"
-                    tabIndex={-1}
-                    className="pointer-events-none block h-full w-full border-0"
-                    onLoad={rejouerApercu}
-                  />
+
+              <div className="flex flex-col gap-2.5 border-t border-line pt-4">
+                <span className="text-sm font-bold text-ink">{t.ui.palette}</span>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-3.5">
+                  {STYLES_DECK.map((s) => {
+                    const actif = !themePersonnaliseActif && deckStyle === s.value;
+                    const loc = t.styles[s.value];
+                    return (
+                      <button
+                        key={s.value}
+                        type="button"
+                        onClick={() => selectionnerStyleIntegree(s.value)}
+                        title={loc.description}
+                        aria-pressed={actif}
+                        className="flex cursor-pointer flex-col gap-1.5 border-0 bg-transparent p-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                      >
+                        <ApercuPalette style={s.value} accent={customAccent} actif={actif} />
+                        <span className={`text-[13px] ${actif ? "font-medium text-accent" : "text-ink-muted"}`}>
+                          {loc.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {!themePersonnaliseActif && deckStyle === "corporate" && (
+                  <label htmlFor="brand-accent-picker" className="flex items-center gap-2 text-sm text-ink">
+                    <input
+                      id="brand-accent-picker"
+                      type="color"
+                      value={customAccent}
+                      onChange={(e) => {
+                        setCustomAccent(e.target.value.toUpperCase());
+                        setHtmlObsolete(true);
+                      }}
+                      className="h-8 w-10 cursor-pointer rounded border border-line-strong bg-transparent p-0.5"
+                    />
+                    {t.ui.brandColor}
+                  </label>
                 )}
               </div>
-              <span className="text-[13px] text-ink-subtle">{t.ui.animPreviewHelp}</span>
-            </div>
 
-            <div className="flex flex-col gap-2.5 border-t border-line pt-4">
-              <span className="text-sm font-bold text-ink">{t.ui.palette}</span>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-3.5">
-                {STYLES_DECK.map((s) => {
-                  const actif = !themePersonnaliseActif && deckStyle === s.value;
-                  const loc = t.styles[s.value];
-                  return (
-                    <button
-                      key={s.value}
-                      type="button"
-                      onClick={() => selectionnerStyleIntegree(s.value)}
-                      title={loc.description}
-                      aria-pressed={actif}
-                      className="flex cursor-pointer flex-col gap-1.5 border-0 bg-transparent p-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-                    >
-                      <ApercuPalette style={s.value} accent={customAccent} actif={actif} />
-                      <span className={`text-[13px] ${actif ? "font-medium text-accent" : "text-ink-muted"}`}>
-                        {loc.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-              {!themePersonnaliseActif && deckStyle === "corporate" && (
-                <label htmlFor="brand-accent-picker" className="flex items-center gap-2 text-sm text-ink">
+              <SectionThemesPersonnalises
+                themes={customThemes}
+                activeThemeId={themePersonnaliseActif?.id ?? null}
+                suppressionThemeId={suppressionThemeId}
+                onSelect={selectionnerThemePersonnalise}
+                onNouveau={ouvrirNouveauTheme}
+                onModifier={ouvrirEditionTheme}
+                onSupprimer={(theme) => void supprimerThemePersonnalise(theme)}
+              />
+
+              <div className="flex flex-col gap-3 border-t border-line pt-4">
+                <span className="text-sm font-bold text-ink">{t.footer.title}</span>
+                <label className="flex flex-col gap-1.5 text-[13px] text-ink">
+                  {t.footer.textLabel}
                   <input
-                    id="brand-accent-picker"
-                    type="color"
-                    value={customAccent}
+                    type="text"
+                    className="nn-input"
+                    maxLength={120}
+                    placeholder={t.footer.textPh}
+                    value={footerText}
+                    onChange={(e) => modifierPiedDePage({ texte: e.target.value })}
+                  />
+                </label>
+                <div role="group" aria-label={t.footer.imageLabel} className="flex flex-col gap-1.5">
+                  <span className="text-[13px] text-ink">{t.footer.imageLabel}</span>
+                  <ChampImage
+                    image={footerImage}
+                    onChange={(image) => modifierPiedDePage({ image })}
+                    onErreur={setErreur}
+                  />
+                </div>
+                <span className="text-[13px] text-ink-subtle">
+                  {t.footer.help}
+                  {themePersonnaliseActif?.logo_data_url && !footerImage ? ` ${t.footer.themeLogo}` : ""}
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-3 border-t border-line pt-4">
+                <label htmlFor="deck-transition" className="flex flex-col gap-1.5 text-sm font-bold text-ink">
+                  {t.ui.transition}
+                  <select
+                    id="deck-transition"
+                    className="nn-input font-normal"
+                    value={deckTransition}
                     onChange={(e) => {
-                      setCustomAccent(e.target.value.toUpperCase());
+                      setDeckTransition(e.target.value as DeckTransition);
                       setHtmlObsolete(true);
                     }}
-                    className="h-8 w-10 cursor-pointer rounded border border-line-strong bg-transparent p-0.5"
-                  />
-                  {t.ui.brandColor}
+                  >
+                    {TRANSITIONS_DECK.map((tr) => (
+                      <option key={tr.value} value={tr.value}>
+                        {t.transitions[tr.value]}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-              )}
-            </div>
-
-            <SectionThemesPersonnalises
-              idPrefix="apparence"
-              themes={customThemes}
-              activeThemeId={themePersonnaliseActif?.id ?? null}
-              editeurOuvert={editeurThemeOuvert}
-              brouillon={themeBrouillon}
-              sauvegardeEnCours={sauvegardeThemeEnCours}
-              suppressionThemeId={suppressionThemeId}
-              onSelect={selectionnerThemePersonnalise}
-              onNouveau={ouvrirNouveauTheme}
-              onModifier={ouvrirEditionTheme}
-              onSupprimer={(theme) => void supprimerThemePersonnalise(theme)}
-              onChangeBrouillon={(patch) => {
-                setThemeBrouillon((prev) => (prev ? { ...prev, ...patch } : prev));
-                setHtmlObsolete(true);
-              }}
-              onEnregistrer={() => void sauvegarderThemeBrouillon()}
-              onFermerEditeur={() => {
-                setEditeurThemeOuvert(false);
-                setThemeBrouillon(null);
-                setHtmlObsolete(true);
-              }}
-              onErreur={setErreur}
-            />
-
-            <div className="flex flex-col gap-3 border-t border-line pt-4">
-              <label htmlFor="deck-transition" className="flex flex-col gap-1.5 text-sm font-bold text-ink">
-                {t.ui.transition}
-                <select
-                  id="deck-transition"
-                  className="nn-input font-normal"
-                  value={deckTransition}
-                  onChange={(e) => {
-                    setDeckTransition(e.target.value as DeckTransition);
-                    setHtmlObsolete(true);
-                  }}
-                >
-                  {TRANSITIONS_DECK.map((tr) => (
-                    <option key={tr.value} value={tr.value}>
-                      {t.transitions[tr.value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="nn-check">
-                <input
-                  type="checkbox"
-                  checked={progressiveReveal}
-                  onChange={(e) => {
-                    setProgressiveReveal(e.target.checked);
-                    setHtmlObsolete(true);
-                  }}
-                />
-                <span>{t.ui.reveal}</span>
-              </label>
-            </div>
+                <label className="nn-check">
+                  <input
+                    type="checkbox"
+                    checked={progressiveReveal}
+                    onChange={(e) => {
+                      setProgressiveReveal(e.target.checked);
+                      setHtmlObsolete(true);
+                    }}
+                  />
+                  <span>{t.ui.reveal}</span>
+                </label>
+              </div>
+              </>
+            )}
           </aside>
         )}
       </div>

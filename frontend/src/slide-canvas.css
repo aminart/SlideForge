@@ -461,6 +461,7 @@
   z-index: 6;
   display: flex;
   align-items: center;
+  gap: 14px;
   pointer-events: none;
 }
 .sf-slide-footer-logo {
@@ -471,6 +472,22 @@
   object-fit: contain;
   display: block;
   opacity: 0.92;
+}
+.sf-slide-footer-text {
+  max-width: 760px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  line-height: 1.3;
+  color: var(--s-ink-muted);
+}
+/* Le contenu de la slide reste au-dessus du pied de page */
+.sf-slide.sf-avec-pied:not(.sf-layout-full_bleed_image) {
+  padding-bottom: 116px;
+}
+.sf-layout-full_bleed_image .sf-slide-footer-text {
+  color: #FFFFFF;
 }
 .sf-layout-full_bleed_image .sf-slide-footer {
   left: 44px;

@@ -205,6 +205,8 @@ export const PagePresentations: React.FC<{
                     customAccent={item.custom_accent ?? undefined}
                     customTheme={item.custom_theme ?? null}
                     subtitleFallback={item.subtitle}
+                    footerText={item.footer_text}
+                    footerImage={item.footer_image}
                     editable={false}
                   />
                 </div>

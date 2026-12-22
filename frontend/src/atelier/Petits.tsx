@@ -180,3 +180,58 @@ export const MessagesAtelier: React.FC<{
     </>
   );
 };
+
+const TAILLE_MAX_IMAGE = 2 * 1024 * 1024;
+
+/** Une petite image (logo) gardée dans la présentation ou le thème : l'ajouter, la voir, la changer, la retirer. */
+export const ChampImage: React.FC<{
+  image: string | null;
+  onChange: (image: string | null) => void;
+  onErreur: (message: string | null) => void;
+}> = ({ image, onChange, onErreur }) => {
+  const { t } = useLang();
+  const inputRef = React.useRef<HTMLInputElement | null>(null);
+  const lire = (fichier: File) => {
+    onErreur(null);
+    if (!fichier.type.startsWith("image/")) return onErreur(t.image.errType);
+    if (fichier.size > TAILLE_MAX_IMAGE) return onErreur(t.image.errSize);
+    const lecteur = new FileReader();
+    lecteur.onload = () => onChange(String(lecteur.result));
+    lecteur.onerror = () => onErreur(t.image.errRead);
+    lecteur.readAsDataURL(fichier);
+  };
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const fichier = e.target.files?.[0];
+          if (fichier) lire(fichier);
+          e.target.value = "";
+        }}
+      />
+      {image && (
+        <span className="flex h-10 min-w-0 flex-1 items-center rounded border border-line bg-surface-2 px-2.5">
+          <img src={image} alt="" className="max-h-7 max-w-full object-contain" />
+        </span>
+      )}
+      <button type="button" className="nn-btn nn-btn-secondary flex-none" onClick={() => inputRef.current?.click()}>
+        {image ? t.image.change : t.image.add}
+      </button>
+      {image && (
+        <button
+          type="button"
+          className="nn-icon-btn flex-none"
+          aria-label={t.image.remove}
+          title={t.image.remove}
+          onClick={() => onChange(null)}
+        >
+          <Icone nom="fermer" taille={16} />
+        </button>
+      )}
+    </div>
+  );
+};

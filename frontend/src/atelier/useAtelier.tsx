@@ -92,6 +92,14 @@ export function useAtelier(props: AtelierProps) {
   const [customAccent, setCustomAccent] = React.useState<string>(() => lireCouleurPrimaireNightNavy());
   const [deckTransition, setDeckTransition] = React.useState<DeckTransition>("morph");
   const [progressiveReveal, setProgressiveReveal] = React.useState<boolean>(true);
+  // Pied de page de la présentation, sur toutes les slides et quel que soit le thème
+  const [footerText, setFooterText] = React.useState("");
+  const [footerImage, setFooterImage] = React.useState<string | null>(null);
+  const modifierPiedDePage = (patch: { texte?: string; image?: string | null }) => {
+    if (patch.texte !== undefined) setFooterText(patch.texte);
+    if (patch.image !== undefined) setFooterImage(patch.image);
+    setHtmlObsolete(true);
+  };
   const [slideActiveUid, setSlideActiveUid] = React.useState<string | null>(null);
 
   // Thèmes personnalisés locaux (GET / POST / DELETE /api/themes)
@@ -537,6 +545,8 @@ export function useAtelier(props: AtelierProps) {
             custom_theme_id: selectedCustomThemeId,
             custom_theme: themePersonnaliseActif,
             transition: deckTransition,
+            footer_text: footerText,
+            footer_image: footerImage,
             progressive_reveal: progressiveReveal,
             audience_preset: audiencePreset,
             audience_note: publicCible,
@@ -568,6 +578,8 @@ export function useAtelier(props: AtelierProps) {
       themePersonnaliseActif,
       deckTransition,
       progressiveReveal,
+      footerText,
+      footerImage,
       audiencePreset,
       publicCible,
       consigneSupplementaire,
@@ -597,6 +609,8 @@ export function useAtelier(props: AtelierProps) {
         style: deckStyle,
         transition: deckTransition,
         progressive_reveal: progressiveReveal,
+        footer_text: footerText,
+        footer_image: footerImage,
         custom_accent: !themeActif && deckStyle === "corporate" ? customAccent : null,
         custom_theme: themeActif,
         custom_theme_id: !themeActif && selectedCustomThemeId ? selectedCustomThemeId : null,
@@ -611,6 +625,8 @@ export function useAtelier(props: AtelierProps) {
       deckStyle,
       deckTransition,
       progressiveReveal,
+      footerText,
+      footerImage,
       customAccent,
       selectedCustomThemeId,
       durationMinutes,
@@ -710,6 +726,8 @@ export function useAtelier(props: AtelierProps) {
       custom_theme: themePersonnaliseActif,
       transition: deckTransition,
       progressive_reveal: progressiveReveal,
+      footer_text: footerText,
+      footer_image: footerImage,
       audience_preset: audiencePreset,
       audience_note: publicCible,
       extra_instructions: consigneSupplementaire,
@@ -766,6 +784,8 @@ export function useAtelier(props: AtelierProps) {
       if (donnees.transition && TRANSITIONS_DECK.some((t) => t.value === donnees.transition)) {
         setDeckTransition(donnees.transition);
       }
+      setFooterText(typeof donnees.footer_text === "string" ? donnees.footer_text : "");
+      setFooterImage(typeof donnees.footer_image === "string" ? donnees.footer_image : null);
       if (typeof donnees.progressive_reveal === "boolean") setProgressiveReveal(donnees.progressive_reveal);
       if (donnees.audience_preset && AUDIENCES.some((a) => a.value === donnees.audience_preset)) {
         setAudiencePreset(donnees.audience_preset);
@@ -996,6 +1016,8 @@ export function useAtelier(props: AtelierProps) {
     setAudiencePreset("direction");
     choisirDuree(15);
     selectionnerStyleIntegree("midnight");
+    setFooterText("");
+    setFooterImage(null);
     setApparenceOuverte(false);
     setErreur(null);
     setToastInfo(null);
@@ -1049,6 +1071,8 @@ export function useAtelier(props: AtelierProps) {
     }
     if (TRANSITIONS_DECK.some((tr) => tr.value === entry.transition)) setDeckTransition(entry.transition);
     setProgressiveReveal(entry.progressive_reveal);
+    setFooterText(entry.footer_text ?? "");
+    setFooterImage(entry.footer_image ?? null);
     if (entry.audience_preset && AUDIENCES.some((a) => a.value === entry.audience_preset)) {
       setAudiencePreset(entry.audience_preset);
     }
@@ -1094,6 +1118,8 @@ export function useAtelier(props: AtelierProps) {
               style: entry.style,
               transition: entry.transition,
               progressive_reveal: entry.progressive_reveal,
+              footer_text: entry.footer_text ?? "",
+              footer_image: entry.footer_image ?? null,
               custom_accent: !entry.custom_theme && entry.style === "corporate" ? (entry.custom_accent ?? null) : null,
               custom_theme: entry.custom_theme ?? null,
               custom_theme_id: !entry.custom_theme && entry.custom_theme_id ? entry.custom_theme_id : null,
@@ -1178,7 +1204,7 @@ export function useAtelier(props: AtelierProps) {
       else if (!sauvegardeEnAttenteRef.current) setModifieNonSauve(false);
     }, 2500);
     return () => window.clearTimeout(minuteur);
-  }, [storyboard, deckStyle, customAccent, selectedCustomThemeId, deckTransition, progressiveReveal]);
+  }, [storyboard, deckStyle, customAccent, selectedCustomThemeId, deckTransition, progressiveReveal, footerText, footerImage]);
 
   const slideActiveIdx = React.useMemo(() => {
     if (!storyboard || storyboard.slides.length === 0) return 0;
@@ -1300,7 +1326,7 @@ export function useAtelier(props: AtelierProps) {
           aria-current={active ? "true" : undefined}
           aria-label={t.ui.slideLabel(numero, slide.headline)}
           title={t.ui.dragHint}
-          className={`block w-full cursor-pointer overflow-hidden rounded-md border-2 p-0 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
+          className={`block w-full cursor-pointer overflow-hidden rounded-md border-2 p-0 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
             estCible ? "border-accent bg-accent-soft" : active ? "border-accent" : "border-transparent hover:border-line-strong"
           }`}
         >
@@ -1311,6 +1337,8 @@ export function useAtelier(props: AtelierProps) {
               customAccent={customAccent}
               customTheme={themePersonnaliseActif}
               subtitleFallback={!slide.is_appendix && indexDansGroupe === 0 ? storyboard?.subtitle : ""}
+              footerText={footerText}
+              footerImage={footerImage}
               editable={false}
             />
           </div>
@@ -1377,6 +1405,9 @@ export function useAtelier(props: AtelierProps) {
     setDeckTransition,
     progressiveReveal,
     setProgressiveReveal,
+    footerText,
+    footerImage,
+    modifierPiedDePage,
     slideActiveUid,
     setSlideActiveUid,
     customThemes,
