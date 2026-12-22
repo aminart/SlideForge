@@ -44,7 +44,7 @@ import {
   type ModeOuverture,
 } from "../types";
 import { type ModeChargement, type EtapeGeneration, lireGenerationEnDirect } from "../BarreChargement";
-import { useLang } from "../i18n";
+import { DICT, type Lang, useLang } from "../i18n";
 
 export interface AtelierProps {
   ia: EtatIA | null;
@@ -76,6 +76,9 @@ export function useAtelier(props: AtelierProps) {
   const [publicCible, setPublicCible] = React.useState("");
   const [consigneSupplementaire, setConsigneSupplementaire] = React.useState("");
   const [durationMinutes, setDurationMinutes] = React.useState<DurationMinutes>(15);
+  // Langue des slides ; tant qu'on ne la choisit pas, celle de l'interface
+  const [langueChoisie, setLangueChoisie] = React.useState<Lang | null>(null);
+  const langueSlides = langueChoisie ?? lang;
   const [includeAppendix, setIncludeAppendix] = React.useState<boolean>(true);
   const [themeMode, setThemeMode] = React.useState<ThemeMode>("auto");
   const [nbSlides, setNbSlides] = React.useState(11);
@@ -428,7 +431,7 @@ export function useAtelier(props: AtelierProps) {
           extra_instructions: consigneSupplementaire.trim(),
           include_appendix: includeAppendix,
           theme_mode: themeMode,
-          language: lang,
+          language: langueSlides,
         }),
       });
       const donnees = await lireGenerationEnDirect(reponse, setEtapeGeneration);
@@ -505,7 +508,7 @@ export function useAtelier(props: AtelierProps) {
           audience_preset: audiencePreset,
           audience: publicCible.trim() || null,
           duration_minutes: durationMinutes,
-          language: lang,
+          language: langueSlides,
           source_markdown: markdown,
         }),
       });
@@ -554,7 +557,7 @@ export function useAtelier(props: AtelierProps) {
             duration_minutes: durationMinutes,
             markdown,
             gallery: galerieImages,
-            language: lang,
+            language: langueSlides,
           }),
         });
         if (!rep.ok) return false;
@@ -586,7 +589,7 @@ export function useAtelier(props: AtelierProps) {
       durationMinutes,
       markdown,
       galerieImages,
-      lang,
+      langueSlides,
       onHistoriqueActifChange,
       onHistoriqueModifie,
       t,
@@ -615,8 +618,8 @@ export function useAtelier(props: AtelierProps) {
         custom_theme: themeActif,
         custom_theme_id: !themeActif && selectedCustomThemeId ? selectedCustomThemeId : null,
         duration_minutes: durationMinutes,
-        audience_label: t.messages.audiencePrefix(t.audiences[audiencePreset].label),
-        language: lang,
+        audience_label: DICT[langueSlides].messages.audiencePrefix(DICT[langueSlides].audiences[audiencePreset].label),
+        language: langueSlides,
       };
     },
     [
@@ -630,7 +633,7 @@ export function useAtelier(props: AtelierProps) {
       customAccent,
       selectedCustomThemeId,
       durationMinutes,
-      lang,
+      langueSlides,
       t,
     ],
   );
@@ -728,6 +731,7 @@ export function useAtelier(props: AtelierProps) {
       progressive_reveal: progressiveReveal,
       footer_text: footerText,
       footer_image: footerImage,
+      language: langueSlides,
       audience_preset: audiencePreset,
       audience_note: publicCible,
       extra_instructions: consigneSupplementaire,
@@ -784,6 +788,7 @@ export function useAtelier(props: AtelierProps) {
       if (donnees.transition && TRANSITIONS_DECK.some((t) => t.value === donnees.transition)) {
         setDeckTransition(donnees.transition);
       }
+      setLangueChoisie(donnees.language === "fr" || donnees.language === "en" ? donnees.language : null);
       setFooterText(typeof donnees.footer_text === "string" ? donnees.footer_text : "");
       setFooterImage(typeof donnees.footer_image === "string" ? donnees.footer_image : null);
       if (typeof donnees.progressive_reveal === "boolean") setProgressiveReveal(donnees.progressive_reveal);
@@ -1016,6 +1021,7 @@ export function useAtelier(props: AtelierProps) {
     setAudiencePreset("direction");
     choisirDuree(15);
     selectionnerStyleIntegree("midnight");
+    setLangueChoisie(null);
     setFooterText("");
     setFooterImage(null);
     setApparenceOuverte(false);
@@ -1071,6 +1077,7 @@ export function useAtelier(props: AtelierProps) {
     }
     if (TRANSITIONS_DECK.some((tr) => tr.value === entry.transition)) setDeckTransition(entry.transition);
     setProgressiveReveal(entry.progressive_reveal);
+    setLangueChoisie(entry.language ?? null);
     setFooterText(entry.footer_text ?? "");
     setFooterImage(entry.footer_image ?? null);
     if (entry.audience_preset && AUDIENCES.some((a) => a.value === entry.audience_preset)) {
@@ -1125,9 +1132,9 @@ export function useAtelier(props: AtelierProps) {
               custom_theme_id: !entry.custom_theme && entry.custom_theme_id ? entry.custom_theme_id : null,
               duration_minutes: entry.duration_minutes ?? 15,
               audience_label: entry.audience_preset
-                ? t.messages.audiencePrefix(t.audiences[entry.audience_preset].label)
+                ? DICT[entry.language ?? lang].messages.audiencePrefix(DICT[entry.language ?? lang].audiences[entry.audience_preset].label)
                 : "",
-              language: lang,
+              language: entry.language ?? lang,
             }),
           });
           if (rep.ok) {
@@ -1379,6 +1386,8 @@ export function useAtelier(props: AtelierProps) {
     setConsigneSupplementaire,
     durationMinutes,
     setDurationMinutes,
+    langueSlides,
+    setLangueChoisie,
     includeAppendix,
     setIncludeAppendix,
     themeMode,

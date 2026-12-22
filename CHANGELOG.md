@@ -4,6 +4,8 @@
 
 ### Ajouté
 
+- Langue des slides (français ou anglais) au choix dans « Nouvelle présentation », indépendante de la langue de
+  l'interface et de celle du document. Elle est gardée avec la présentation.
 - Pied de page de la présentation (panneau Apparence) : un texte, une image, ou les deux, en bas de chaque slide, dans
   le studio, en présentation et dans les exports page web et PDF. Sans image, le logo du thème reste utilisé.
 - Mise en page choisie sur des vignettes, rangées par usage et dessinées dans les couleurs de la présentation, à la

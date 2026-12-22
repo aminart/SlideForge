@@ -1629,7 +1629,9 @@ def _appeler_ia_storyboard(
             "Presentation language: English (en). Write ALL visible slide content (title, subtitle, kicker, headline, body_items, chart_data labels, series_labels, table_data headers and text cells, custom_svg labels, image_query, image_prompt, and speaker_notes) strictly in natural, idiomatic English."
         ]
     else:
-        consignes = [f"Langue de la présentation : {demande.language}."]
+        consignes = [
+            "Langue de la présentation : français (fr). Écris TOUT le contenu visible des slides et les notes de l'orateur en français naturel, même si le document est dans une autre langue (seul `source_excerpt` reste dans la langue du document)."
+        ]
 
     if demande.duration_minutes is not None:
         if nb_slides is None:
@@ -1826,7 +1828,7 @@ def _appeler_ia_reformulation_slide(demande: SlideRewriteRequest) -> Slide:
     if langue_norm.startswith("en"):
         contexte = ["Language: English (en). Write all rewritten slide text and speaker_notes strictly in English."]
     else:
-        contexte = [f"Langue : {demande.language}."]
+        contexte = ["Langue : français (fr). Écris tout le texte de la slide et les notes de l'orateur en français."]
     if demande.deck_title.strip():
         contexte.append(f"Titre de la présentation : {demande.deck_title.strip()}.")
     if demande.audience_preset is not None:

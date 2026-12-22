@@ -73,6 +73,7 @@ export interface ProjetSlideForge {
   app: "slideforge";
   saved_at: string;
   storyboard: { title: string; subtitle: string; slides: Slide[] };
+  language?: Lang;
   style: DeckStyle;
   custom_accent?: string;
   custom_theme_id?: string | null;
