@@ -53,26 +53,6 @@ export const ADRESSES: Record<Page, string> = {
   "a-propos": "#/a-propos",
 };
 
-export const LAYOUTS: { value: SlideLayout; label: string }[] = [
-  { value: "hero_title", label: "Hero · Titre" },
-  { value: "big_stat", label: "Big Stat · Chiffre" },
-  { value: "scale_bars", label: "Scale Bars · Comparaison barres" },
-  { value: "donut_metric", label: "Donut Metric · Jauge %" },
-  { value: "sparkline_trend", label: "Sparkline · Courbe tendance" },
-  { value: "column_chart", label: "Column Chart · Colonnes comparées" },
-  { value: "versus", label: "Versus · Face-à-face" },
-  { value: "stacked_share", label: "Stacked Share · Répartition" },
-  { value: "comparison_table", label: "Comparison Table · Tableau comparatif" },
-  { value: "custom_visual", label: "Custom Visual · Schéma SVG libre" },
-  { value: "contrast", label: "Contrast · Avant / Après" },
-  { value: "three_pillars", label: "Three Pillars · 3 piliers" },
-  { value: "split_visual", label: "Split Visual · Texte + Image" },
-  { value: "full_bleed_image", label: "Full Bleed · Plein écran" },
-  { value: "timeline", label: "Timeline · Jalons" },
-  { value: "quote", label: "Quote · Citation" },
-  { value: "takeaway", label: "Takeaway · Conclusion" },
-];
-
 export const LAYOUTS_CHART: SlideLayout[] = [
   "scale_bars",
   "donut_metric",
@@ -137,42 +117,46 @@ export const TRANSITIONS_DECK: { value: DeckTransition; label: string }[] = [
   { value: "fade", label: "Fondu épuré" },
 ];
 
-export const POLICES_SYSTEME: { label: string; value: string }[] = [
+export const POLICES_SYSTEME: { value: string }[] = [
   {
-    label: "Sans-serif géométrique (Inter / Système)",
     value: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif',
   },
   {
-    label: "Sans-serif humaniste (Avenir / Segoe)",
     value: '"Avenir Next", "Avenir", "Segoe UI", -apple-system, sans-serif',
   },
   {
-    label: "Serif éditorial (Georgia / Iowan)",
     value: '"Georgia", "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif',
   },
   {
-    label: "Serif classique (Baskerville / Palatino)",
     value: '"Baskerville", "Palatino", "Book Antiqua", Georgia, serif',
   },
   {
-    label: "Monospace technique (SF Mono / Consolas)",
     value: '"SFMono-Regular", ui-monospace, "Roboto Mono", Menlo, Consolas, monospace',
   },
 ];
 
-export const CARD_STYLES: { value: CardStyle; label: string }[] = [
-  { value: "flat", label: "Flat" },
-  { value: "border", label: "Border" },
-  { value: "shadow", label: "Shadow" },
-  { value: "brutalist", label: "Brutalist" },
-];
+export const CARD_STYLES: CardStyle[] = ["flat", "border", "shadow", "brutalist"];
 
-export const BG_PATTERNS: { value: BgPattern; label: string }[] = [
-  { value: "none", label: "Uni" },
-  { value: "grid", label: "Grille" },
-  { value: "dots", label: "Points" },
-  { value: "gradient", label: "Dégradé" },
-];
+export const BG_PATTERNS: BgPattern[] = ["none", "grid", "dots", "gradient"];
+
+const luminance = (hex: string): number => {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+const contraste = (a: string, b: string): number => {
+  const [clair, sombre] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (clair + 0.05) / (sombre + 0.05);
+};
+
+/** Garde la couleur du texte si elle se lit sur ce fond, sinon prend un texte sombre ou clair qui se lit. */
+export const texteLisible = (fond: string, texte: string): string => {
+  if (contraste(fond, texte) >= 4.5) return texte;
+  return contraste(fond, "#11162B") >= contraste(fond, "#FFFFFF") ? "#11162B" : "#FFFFFF";
+};
 
 export const creerThemeParDefaut = (): CustomTheme => ({
   id: "",

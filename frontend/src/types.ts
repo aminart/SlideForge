@@ -79,6 +79,8 @@ export interface ProjetSlideForge {
   custom_theme?: CustomTheme | null;
   transition: DeckTransition;
   progressive_reveal: boolean;
+  footer_text?: string;
+  footer_image?: string | null;
   audience_preset?: AudiencePreset;
   audience_note?: string;
   extra_instructions?: string;
@@ -100,6 +102,8 @@ export interface HistoryEntry {
   custom_theme?: CustomTheme | null;
   transition: DeckTransition;
   progressive_reveal: boolean;
+  footer_text?: string;
+  footer_image?: string | null;
   audience_preset?: AudiencePreset | null;
   audience_note?: string;
   extra_instructions?: string;
@@ -123,6 +127,8 @@ export interface HistorySummary {
   custom_theme?: CustomTheme | null;
   duration_minutes: number;
   audience_preset?: AudiencePreset | null;
+  footer_text?: string;
+  footer_image?: string | null;
   language: Lang;
   preview_slide: Slide;
 }

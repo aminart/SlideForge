@@ -109,6 +109,9 @@ interface SlideCanvasProps {
   customAccent?: string;
   customTheme?: CustomTheme | null;
   subtitleFallback?: string;
+  footerText?: string;
+  /** Sans image, le logo du thème personnalisé est affiché. */
+  footerImage?: string | null;
   editable?: boolean;
   onChange?: (patch: Partial<Slide>) => void;
   onError?: (msg: string | null) => void;
@@ -221,6 +224,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   customAccent,
   customTheme = null,
   subtitleFallback = "",
+  footerText = "",
+  footerImage = null,
   editable = true,
   onChange,
   onError,
@@ -228,6 +233,9 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
 }) => {
   const { lang, t } = useLang();
   const c = t.canvas;
+  const imagePied = footerImage || customTheme?.logo_data_url || null;
+  const textePied = footerText.trim();
+  const avecPied = Boolean(imagePied || textePied);
   const wrapperRef = React.useRef<HTMLDivElement | null>(null);
   const slideSectionRef = React.useRef<HTMLElement | null>(null);
   const inputImgRef = React.useRef<HTMLInputElement | null>(null);
@@ -252,7 +260,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     return () => {
       annule = true;
     };
-  }, [slide, deckStyle, customAccent, customTheme]);
+  }, [slide, deckStyle, customAccent, customTheme, avecPied]);
 
   React.useEffect(() => {
     const node = wrapperRef.current;
@@ -407,7 +415,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           } as React.CSSProperties
         }
       >
-        <section ref={slideSectionRef} className={`sf-slide sf-layout-${slide.layout}`} data-theme={slide.theme}>
+        <section ref={slideSectionRef} className={`sf-slide sf-layout-${slide.layout}${avecPied ? " sf-avec-pied" : ""}`} data-theme={slide.theme}>
           {slide.is_appendix && <span className="sf-appendix-flag">{c.appendixFlag}</span>}
           {/* ==================== 1. hero_title ==================== */}
           {slide.layout === "hero_title" && (
@@ -1295,9 +1303,10 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               </div>
             </>
           )}
-          {customTheme?.logo_data_url && (
+          {avecPied && (
             <footer className="sf-slide-footer">
-              <img className="sf-slide-footer-logo" src={customTheme.logo_data_url} alt={customTheme.name} />
+              {imagePied && <img className="sf-slide-footer-logo" src={imagePied} alt="" />}
+              {textePied && <span className="sf-slide-footer-text">{textePied}</span>}
             </footer>
           )}
         </section>

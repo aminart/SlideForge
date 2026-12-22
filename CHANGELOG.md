@@ -2,14 +2,24 @@
 
 ## [Non publié]
 
+### Ajouté
+
+- Pied de page de la présentation (panneau Apparence) : un texte, une image, ou les deux, en bas de chaque slide, dans
+  le studio, en présentation et dans les exports page web et PDF. Sans image, le logo du thème reste utilisé.
+- Mise en page choisie sur des vignettes, rangées par usage et dessinées dans les couleurs de la présentation, à la
+  place de la liste déroulante.
+
 ### Modifié
 
+- « Nouveau thème » plus simple : quatre couleurs, deux polices et un logo, avec un aperçu sombre et clair ; le reste est
+  sous « Plus de réglages ». Le texte reste lisible quand le fond change, et plus rien ne dépasse des champs.
 - « Mes présentations » (l'ancien Historique) devient la page d'accueil, avec un bouton « Créer une nouvelle
   présentation » toujours disponible : la présentation ouverte est enregistrée puis fermée. L'atelier s'appelle
   désormais Studio : c'est le 2ᵉ onglet, accessible quand une présentation est ouverte.
 
 ### Corrigé
 
+- Les miniatures du studio ne centrent plus les titres alignés à gauche.
 - Ouvrir une autre présentation juste après une modification ne perd plus cette modification, et une présentation
   générée pendant qu'une autre est ouverte rejoint la liste sans la remplacer.
 

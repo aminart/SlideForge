@@ -787,6 +787,18 @@ class SlideRewriteRequest(BaseModel):
     source_markdown: str = ""
 
 
+def _valider_petite_image(v: Any) -> str | None:
+    """Logo d'un thème ou image du pied de page : une Data URL, jamais une adresse distante."""
+    texte = "" if v is None else str(v).strip()
+    if not texte:
+        return None
+    if not texte.startswith("data:image/"):
+        raise ValueError("L'image doit être encodée en Data URL (data:image/...).")
+    if len(texte) > TAILLE_MAX_LOGO_DATA_URL:
+        raise ValueError("L'image dépasse la taille maximale autorisée (3 Mo).")
+    return texte
+
+
 class CustomTheme(BaseModel):
     id: str = ""
     name: str = Field(min_length=1, max_length=80)
@@ -838,19 +850,27 @@ class CustomTheme(BaseModel):
     @field_validator("logo_data_url", mode="before")
     @classmethod
     def _valider_logo(cls, v: Any) -> str | None:
-        if v is None:
-            return None
-        texte = str(v).strip()
-        if not texte:
-            return None
-        if not texte.startswith("data:image/"):
-            raise ValueError("logo_data_url doit être une image encodée en Data URL (data:image/...).")
-        if len(texte) > TAILLE_MAX_LOGO_DATA_URL:
-            raise ValueError("Le logo dépasse la taille maximale autorisée (3 Mo).")
-        return texte
+        return _valider_petite_image(v)
 
 
-class RenderRequest(BaseModel):
+class PiedDePage(BaseModel):
+    """Pied de page de la présentation, sur toutes les slides. Sans image, le logo du thème est utilisé."""
+
+    footer_text: str = ""
+    footer_image: str | None = None
+
+    @field_validator("footer_text", mode="before")
+    @classmethod
+    def _nettoyer_texte_pied(cls, v: Any) -> str:
+        return "" if v is None else " ".join(str(v).split())[:120]
+
+    @field_validator("footer_image", mode="before")
+    @classmethod
+    def _valider_image_pied(cls, v: Any) -> str | None:
+        return _valider_petite_image(v)
+
+
+class RenderRequest(PiedDePage):
     title: str = "Présentation SlideForge"
     subtitle: str = ""
     slides: list[Slide] = Field(min_length=1)
@@ -878,7 +898,7 @@ class RenderRequest(BaseModel):
         return texte.upper()
 
 
-class HistoryEntry(BaseModel):
+class HistoryEntry(PiedDePage):
     id: str = ""
     title: str = "Présentation SlideForge"
     subtitle: str = ""
@@ -913,7 +933,7 @@ class HistoryEntry(BaseModel):
         return "" if v is None else str(v).strip()
 
 
-class HistorySummary(BaseModel):
+class HistorySummary(PiedDePage):
     id: str
     title: str
     subtitle: str = ""
@@ -2466,6 +2486,8 @@ def _resumer_entree_historique(entree: HistoryEntry) -> HistorySummary:
         custom_accent=entree.custom_accent,
         custom_theme_name=entree.custom_theme.name if entree.custom_theme else None,
         custom_theme=entree.custom_theme,
+        footer_text=entree.footer_text,
+        footer_image=entree.footer_image,
         duration_minutes=entree.duration_minutes,
         audience_preset=entree.audience_preset,
         language=entree.language,
@@ -2562,6 +2584,8 @@ def render_deck(demande: RenderRequest) -> HTMLResponse:
         progressive_reveal=demande.progressive_reveal,
         custom_accent=demande.custom_accent,
         custom_theme=custom_theme_ctx,
+        footer_text=demande.footer_text,
+        footer_image=demande.footer_image or (custom_theme_ctx or {}).get("logo_data_url"),
         duration_minutes=demande.duration_minutes,
         main_count=nb_principales or len(slides_preparees),
         total_estimated_seconds=total_secondes,

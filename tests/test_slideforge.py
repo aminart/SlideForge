@@ -869,3 +869,23 @@ def test_dossier_donnees_surcharge(monkeypatch, tmp_path):
     monkeypatch.delenv("SLIDEFORGE_HISTORY_FILE", raising=False)
     monkeypatch.setenv("SLIDEFORGE_DATA_DIR", str(tmp_path))
     assert backend_main._fichier_historique() == tmp_path / "history.json"
+
+
+def test_pied_de_page(monkeypatch, tmp_path):
+    monkeypatch.setenv("SLIDEFORGE_HISTORY_FILE", str(tmp_path / "history.json"))
+    slides = [{"layout": "hero_title", "theme": "dark", "headline": "Titre"}]
+    pied = {"footer_text": "Équipe <produit>  \n · Confidentiel", "footer_image": PIXEL_PNG_BASE64}
+
+    html = client.post("/api/render", json={"slides": slides, **pied}).text
+    assert '<span class="slide-footer-text">Équipe &lt;produit&gt; · Confidentiel</span>' in html
+    assert f'<img class="slide-footer-logo" src="{PIXEL_PNG_BASE64}"' in html
+    assert '<footer class="slide-footer">' not in client.post("/api/render", json={"slides": slides}).text
+
+    # Une image distante est refusée : l'export doit marcher hors ligne
+    distant = {"slides": slides, "footer_image": "https://example.com/logo.png"}
+    assert client.post("/api/render", json=distant).status_code == 422
+
+    # Gardé avec la présentation, et présent dans la liste pour son aperçu
+    resume = client.post("/api/history", json={"title": "Deck", "slides": slides, **pied}).json()
+    assert resume["footer_text"] == "Équipe <produit> · Confidentiel"
+    assert client.get(f"/api/history/{resume['id']}").json()["footer_image"] == PIXEL_PNG_BASE64
