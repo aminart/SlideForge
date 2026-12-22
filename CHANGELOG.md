@@ -2,6 +2,8 @@
 
 ## [Non publié]
 
+## [0.5.0] — 2026-12-22
+
 ### Ajouté
 
 - Présentations HTML : une page exportée par SlideForge se rouvre telle quelle dans le studio, sans IA. Une page faite
