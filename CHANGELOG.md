@@ -2,6 +2,17 @@
 
 ## [Non publié]
 
+### Modifié
+
+- « Mes présentations » (l'ancien Historique) devient la page d'accueil, avec un bouton « Créer une nouvelle
+  présentation » toujours disponible : la présentation ouverte est enregistrée puis fermée. L'atelier s'appelle
+  désormais Studio : c'est le 2ᵉ onglet, accessible quand une présentation est ouverte.
+
+### Corrigé
+
+- Ouvrir une autre présentation juste après une modification ne perd plus cette modification, et une présentation
+  générée pendant qu'une autre est ouverte rejoint la liste sans la remplacer.
+
 ## [0.4.1] — 2026-12-21
 
 ### Corrigé

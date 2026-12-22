@@ -46,10 +46,12 @@ export const lireCouleurPrimaireNightNavy = (): string => {
   return "#0F1D96";
 };
 
-export const PAGES: { id: "atelier" | "historique"; href: string }[] = [
-  { id: "atelier", href: "#/" },
-  { id: "historique", href: "#/historique" },
-];
+export const ADRESSES: Record<Page, string> = {
+  presentations: "#/",
+  nouvelle: "#/nouvelle",
+  studio: "#/studio",
+  "a-propos": "#/a-propos",
+};
 
 export const LAYOUTS: { value: SlideLayout; label: string }[] = [
   { value: "hero_title", label: "Hero · Titre" },
@@ -247,9 +249,8 @@ export const CHIP_BTN_CLASS =
   "nn-chip cursor-pointer border border-line bg-surface hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 
 export const pageDepuisAdresse = (): Page => {
-  if (window.location.hash === "#/historique") return "historique";
-  if (window.location.hash === "#/a-propos") return "a-propos";
-  return "atelier";
+  const page = (Object.keys(ADRESSES) as Page[]).find((p) => ADRESSES[p] === window.location.hash);
+  return page ?? "presentations";
 };
 
 export const estimerSecondesSlide = (slide: Slide): number => {

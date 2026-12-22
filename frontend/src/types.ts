@@ -1,8 +1,8 @@
 import { type CustomTheme, type DeckStyle, type DeckTransition, type Slide } from "./SlideCanvas";
 import { type Lang } from "./i18n";
 
-export type Page = "atelier" | "historique" | "a-propos";
-export type Etape = 1 | 2;
+/** « nouvelle » : l'écran Préparer ; « studio » n'est accessible qu'avec une présentation ouverte. */
+export type Page = "presentations" | "nouvelle" | "studio" | "a-propos";
 export type AudiencePreset = "direction" | "equipe" | "client";
 /** Temps de parole en minutes : 15, 30, 45 ou 60 proposés à l'écran, ou une durée libre (1 à 180). */
 export type DurationMinutes = number;
@@ -127,8 +127,5 @@ export interface HistorySummary {
   preview_slide: Slide;
 }
 
-export interface DemandeOuvertureHistorique {
-  entry: HistoryEntry;
-  mode: "atelier" | "presenter";
-  seq: number;
-}
+/** Ouvrir une présentation enregistrée : dans le studio, ou directement en plein écran. */
+export type ModeOuverture = "studio" | "presenter";

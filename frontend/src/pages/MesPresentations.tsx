@@ -1,14 +1,18 @@
 import React from "react";
 import { SlideCanvas } from "../SlideCanvas";
-import { type HistoryEntry, type HistorySummary } from "../types";
+import { type HistoryEntry, type HistorySummary, type ModeOuverture } from "../types";
 import { useLang } from "../i18n";
 
-export const PageHistorique: React.FC<{
+/** Page d'accueil : les présentations enregistrées, et le bouton pour en créer une. */
+export const PagePresentations: React.FC<{
   revision: number;
   actifId: string | null;
-  onOuvrir: (entry: HistoryEntry, mode: "atelier" | "presenter") => void;
+  onCreer: () => Promise<void>;
+  /** La présentation déjà ouverte : on y revient sans la relire, ses modifications en cours sont gardées. */
+  onReprendre: (mode: ModeOuverture) => void;
+  onOuvrir: (entry: HistoryEntry, mode: ModeOuverture) => Promise<void>;
   onSupprime: (id: string) => void;
-}> = ({ revision, actifId, onOuvrir, onSupprime }) => {
+}> = ({ revision, actifId, onCreer, onReprendre, onOuvrir, onSupprime }) => {
   const { lang, t } = useLang();
   const [items, setItems] = React.useState<HistorySummary[]>([]);
   const [chargement, setChargement] = React.useState(true);
@@ -53,7 +57,11 @@ export const PageHistorique: React.FC<{
     }
   };
 
-  const ouvrir = async (item: HistorySummary, mode: "atelier" | "presenter") => {
+  const ouvrir = async (item: HistorySummary, mode: ModeOuverture) => {
+    if (item.id === actifId) {
+      onReprendre(mode);
+      return;
+    }
     setErreur(null);
     setOuvertureId(item.id);
     try {
@@ -62,7 +70,7 @@ export const PageHistorique: React.FC<{
       if (!rep.ok) {
         throw new Error(typeof data.detail === "string" ? data.detail : t.history.errOpen);
       }
-      onOuvrir(data as HistoryEntry, mode);
+      await onOuvrir(data as HistoryEntry, mode);
     } catch (err) {
       setErreur(err instanceof Error ? err.message : t.history.errOpen);
     } finally {
@@ -118,9 +126,15 @@ export const PageHistorique: React.FC<{
           >
             {t.history.refresh}
           </button>
-          <a href="#/" className="nn-btn nn-btn-primary min-h-[40px] px-4 text-xs">
-            {t.history.emptyCta}
-          </a>
+          {items.length > 0 && (
+            <button
+              type="button"
+              className="nn-btn nn-btn-primary min-h-[40px] px-4 text-xs"
+              onClick={() => void onCreer()}
+            >
+              {t.history.create}
+            </button>
+          )}
         </div>
       </div>
 
@@ -158,15 +172,15 @@ export const PageHistorique: React.FC<{
         </div>
       )}
 
-      {chargement ? (
+      {chargement && items.length === 0 ? (
         <div className="nn-card p-8 text-center text-sm text-ink-muted">{t.history.loading}</div>
       ) : items.length === 0 ? (
         <div className="nn-card flex flex-col items-center justify-center gap-3 p-10 text-center">
           <h2 className="m-0 text-base font-bold text-ink">{t.history.emptyTitle}</h2>
           <p className="m-0 max-w-md text-sm text-ink-muted">{t.history.emptyDesc}</p>
-          <a href="#/" className="nn-btn nn-btn-primary mt-1">
-            {t.history.emptyCta}
-          </a>
+          <button type="button" className="nn-btn nn-btn-primary mt-1" onClick={() => void onCreer()}>
+            {t.history.create}
+          </button>
         </div>
       ) : filtres.length === 0 ? (
         <div className="nn-card p-8 text-center text-sm text-ink-muted">{t.history.noMatch}</div>
@@ -225,7 +239,7 @@ export const PageHistorique: React.FC<{
                       type="button"
                       disabled={enOuverture || enSuppression}
                       className="nn-btn nn-btn-primary min-h-[36px] px-3 text-xs"
-                      onClick={() => void ouvrir(item, "atelier")}
+                      onClick={() => void ouvrir(item, "studio")}
                     >
                       {enOuverture ? t.history.opening : t.history.openInStudio}
                     </button>

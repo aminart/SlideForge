@@ -1,5 +1,5 @@
 import React from "react";
-import { AUDIENCES, DUREE_MAX, DUREE_MIN, DUREES, SLIDES_MAX, SLIDES_MIN, STYLES_DECK } from "../outils";
+import { ADRESSES, AUDIENCES, DUREE_MAX, DUREE_MIN, DUREES, SLIDES_MAX, SLIDES_MIN, STYLES_DECK } from "../outils";
 import { BarreChargement } from "../BarreChargement";
 import { ChoixModele } from "./ChoixModele";
 import { Icone, MessagesAtelier } from "./Petits";
@@ -12,8 +12,6 @@ export const EcranPreparer: React.FC<{ a: Atelier }> = ({ a }) => {
   const {
     ia,
     t,
-    etape,
-    setEtape,
     markdown,
     setMarkdown,
     extractionInfo,
@@ -38,7 +36,6 @@ export const EcranPreparer: React.FC<{ a: Atelier }> = ({ a }) => {
     setNbSlides,
     glisserDocument,
     setGlisserDocument,
-    storyboard,
     pileUndo,
     setHtmlObsolete,
     deckStyle,
@@ -74,11 +71,9 @@ export const EcranPreparer: React.FC<{ a: Atelier }> = ({ a }) => {
           <h1 className="nn-page-title">{t.ui.prepTitle}</h1>
           <p className="nn-page-subtitle">{t.ui.prepSubtitle}</p>
         </div>
-        {storyboard && (
-          <button type="button" className="nn-btn nn-btn-secondary" onClick={() => setEtape(2)}>
-            {t.ui.backToStudio}
-          </button>
-        )}
+        <a className="nn-btn nn-btn-secondary" href={ADRESSES.presentations}>
+          {t.nav.presentations}
+        </a>
       </div>
 
       <MessagesAtelier

@@ -3,14 +3,13 @@ import { BarreChargement } from "../BarreChargement";
 import { EXTENSIONS_ACCEPTEES } from "../outils";
 import { EcranAtelier } from "./EcranAtelier";
 import { EcranPreparer } from "./EcranPreparer";
-import { type AtelierProps, useAtelier } from "./useAtelier";
+import { type Atelier } from "./useAtelier";
 
-/** L'atelier : l'état et les actions viennent de useAtelier, les deux écrans les reçoivent tels quels. */
-export const AtelierSlideForge: React.FC<AtelierProps> = (props) => {
-  const a = useAtelier(props);
+/** Les écrans Préparer et Studio, et la présentation en plein écran : tous reçoivent l'état de useAtelier tel quel. */
+export const AtelierSlideForge: React.FC<{ a: Atelier }> = ({ a }) => {
   const {
     t,
-    etape,
+    page,
     storyboard,
     htmlDeck,
     presentationOuverte,
@@ -48,12 +47,12 @@ export const AtelierSlideForge: React.FC<AtelierProps> = (props) => {
       />
 
       {/* ==================== PRÉPARER : document, audience, durée ==================== */}
-      {etape === 1 && <EcranPreparer a={a} />}
+      {page === "nouvelle" && <EcranPreparer a={a} />}
 
-      {/* ==================== ATELIER : miniatures, grande slide, réglages ==================== */}
-      {etape === 2 && storyboard && <EcranAtelier a={a} />}
+      {/* ==================== STUDIO : miniatures, grande slide, réglages ==================== */}
+      {page === "studio" && storyboard && <EcranAtelier a={a} />}
 
-      {chargementActif === "rendu" && !presentationOuverte && <BarreChargement mode="rendu" />}
+      {page === "studio" && chargementActif === "rendu" && !presentationOuverte && <BarreChargement mode="rendu" />}
 
       {/* ==================== PRÉSENTATION PLEIN ÉCRAN ==================== */}
       {presentationOuverte && (

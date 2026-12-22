@@ -28,7 +28,7 @@ import {
   type SlideTheme,
 } from "../SlideCanvas";
 import {
-  type Etape,
+  type Page,
   type AudiencePreset,
   type DurationMinutes,
   type SlideUI,
@@ -40,7 +40,8 @@ import {
   type ExtractionInfo,
   type ProjetSlideForge,
   type HistorySummary,
-  type DemandeOuvertureHistorique,
+  type HistoryEntry,
+  type ModeOuverture,
 } from "../types";
 import { type ModeChargement, type EtapeGeneration, lireGenerationEnDirect } from "../BarreChargement";
 import { useLang } from "../i18n";
@@ -48,16 +49,20 @@ import { useLang } from "../i18n";
 export interface AtelierProps {
   ia: EtatIA | null;
   onChoisirModele: (choix: ChoixModeleIA) => Promise<void>;
+  page: Page;
+  naviguer: (page: Page, options?: { remplacer?: boolean }) => void;
   historiqueActifId: string | null;
   onHistoriqueActifChange: (id: string | null) => void;
   onHistoriqueModifie: () => void;
-  demandeOuverture: DemandeOuvertureHistorique | null;
 }
 
 export function useAtelier(props: AtelierProps) {
-  const { ia, onChoisirModele, historiqueActifId, onHistoriqueActifChange, onHistoriqueModifie, demandeOuverture } = props;
+  const { ia, onChoisirModele, page, naviguer, historiqueActifId, onHistoriqueActifChange, onHistoriqueModifie } = props;
   const { lang, t } = useLang();
-  const [etape, setEtape] = React.useState<Etape>(1);
+  const pageRef = React.useRef(page);
+  pageRef.current = page;
+  // Change à chaque présentation ouverte ou fermée : une réponse arrivée trop tard ne touche pas la suivante
+  const sessionRef = React.useRef(0);
 
   // Étape 1 : document, ciblage audience & durée
   const [markdown, setMarkdown] = React.useState("");
@@ -325,7 +330,7 @@ export function useAtelier(props: AtelierProps) {
 
   // Raccourcis clavier Cmd/Ctrl+Z et Cmd/Ctrl+Shift+Z hors champs texte
   React.useEffect(() => {
-    if (etape !== 2) return;
+    if (page !== "studio") return;
     const surClavier = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
       const tag = (e.target as HTMLElement | null)?.tagName || "";
@@ -338,7 +343,7 @@ export function useAtelier(props: AtelierProps) {
     };
     window.addEventListener("keydown", surClavier);
     return () => window.removeEventListener("keydown", surClavier);
-  }, [etape, annulerAction, retablirAction]);
+  }, [page, annulerAction, retablirAction]);
 
   const annulerRequeteEnCours = () => {
     abortRef.current?.abort();
@@ -393,12 +398,10 @@ export function useAtelier(props: AtelierProps) {
 
   const genererSlides = async () => {
     if (!markdown.trim()) return;
-    if (modifieNonSauve && storyboard && !window.confirm(t.messages.confirmReplaceDeck)) {
-      return;
-    }
     setErreur(null);
     setToastInfo(null);
     setStoryboardEnCours(true);
+    const session = sessionRef.current;
     const controller = new AbortController();
     abortRef.current = controller;
     try {
@@ -427,6 +430,16 @@ export function useAtelier(props: AtelierProps) {
         audience_action: typeof donnees.audience_action === "string" ? donnees.audience_action : "",
       };
       const corrections = Array.isArray(donnees.review) ? donnees.review.length : 0;
+      if (sessionRef.current !== session) {
+        // Une autre présentation a été ouverte pendant la génération : celle-ci rejoint la liste sans la remplacer
+        if (await sauvegarderDansHistorique(board, { forcerNouveau: true, sansOuvrir: true })) {
+          setToastInfo({ message: t.messages.generatedInBackground(board.title) });
+        } else {
+          setErreur(t.messages.errSaveGenerated);
+        }
+        return;
+      }
+      sessionRef.current += 1;
       ignorerAutoSauvegardeRef.current = true;
       setStoryboard(board);
       setPileUndo([]);
@@ -441,9 +454,11 @@ export function useAtelier(props: AtelierProps) {
       setHtmlDeck("");
       setHtmlObsolete(true);
       setModifieNonSauve(true);
-      setEtape(2);
+      if (pageRef.current === "nouvelle") naviguer("studio", { remplacer: true });
       if (corrections > 0) setToastInfo({ message: t.messages.reviewDone(corrections) });
-      void sauvegarderDansHistorique(board, { forcerNouveau: true });
+      void sauvegarderDansHistorique(board, { forcerNouveau: true }).then((ok) => {
+        if (ok && !sauvegardeEnAttenteRef.current) setModifieNonSauve(false);
+      });
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         setToastInfo({ message: t.messages.generateCancelled });
@@ -504,9 +519,10 @@ export function useAtelier(props: AtelierProps) {
   const sauvegarderDansHistorique = React.useCallback(
     async (
       board: StoryboardUI,
-      options?: { forcerNouveau?: boolean; afficherToast?: boolean },
+      options?: { forcerNouveau?: boolean; sansOuvrir?: boolean; afficherToast?: boolean },
     ) => {
       if (!board || board.slides.length === 0) return false;
+      const session = sessionRef.current;
       try {
         const rep = await fetch("/api/history", {
           method: "POST",
@@ -533,7 +549,7 @@ export function useAtelier(props: AtelierProps) {
         });
         if (!rep.ok) return false;
         const resume = (await rep.json()) as HistorySummary;
-        onHistoriqueActifChange(resume.id);
+        if (!options?.sansOuvrir && sessionRef.current === session) onHistoriqueActifChange(resume.id);
         onHistoriqueModifie();
         if (options?.afficherToast) {
           setToastInfo({ message: t.history.savedToHistoryToast });
@@ -611,6 +627,7 @@ export function useAtelier(props: AtelierProps) {
     setErreur(null);
     setToastInfo(null);
     setRenduEnCours(true);
+    const session = sessionRef.current;
     try {
       const reponse = await fetch("/api/render", {
         method: "POST",
@@ -628,9 +645,11 @@ export function useAtelier(props: AtelierProps) {
         throw new Error(message);
       }
       const html = await reponse.text();
-      setHtmlDeck(html);
-      setHtmlObsolete(false);
-      void sauvegarderDansHistorique(board);
+      if (sessionRef.current === session) {
+        setHtmlDeck(html);
+        setHtmlObsolete(false);
+        void sauvegarderDansHistorique(board);
+      }
       if (options?.exporterPdf) {
         imprimerHtmlEnPdf(html);
       } else if (options?.telechargerDirect) {
@@ -650,6 +669,7 @@ export function useAtelier(props: AtelierProps) {
     setErreur(null);
     setToastInfo(null);
     setRenduEnCours(true);
+    const session = sessionRef.current;
     try {
       const reponse = await fetch("/api/render/memo", {
         method: "POST",
@@ -658,7 +678,7 @@ export function useAtelier(props: AtelierProps) {
       });
       if (!reponse.ok) throw new Error("Impossible de générer la fiche mémo oral.");
       const htmlMemo = await reponse.text();
-      void sauvegarderDansHistorique(board);
+      if (sessionRef.current === session) void sauvegarderDansHistorique(board);
       const blob = new Blob([htmlMemo], { type: "text/html;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const onglet = window.open(url, "_blank", "noopener,noreferrer");
@@ -708,9 +728,6 @@ export function useAtelier(props: AtelierProps) {
   };
 
   const ouvrirProjetJson = async (fichier: File) => {
-    if (modifieNonSauve && storyboard && !window.confirm(t.messages.confirmOpenOther)) {
-      return;
-    }
     setErreur(null);
     setToastInfo(null);
     try {
@@ -728,6 +745,7 @@ export function useAtelier(props: AtelierProps) {
       }
 
       const board = attacherUids(brutBoard);
+      sessionRef.current += 1;
       ignorerAutoSauvegardeRef.current = true;
       setStoryboard(board);
       setPileUndo([]);
@@ -762,7 +780,7 @@ export function useAtelier(props: AtelierProps) {
       setHtmlDeck("");
       setHtmlObsolete(true);
       setModifieNonSauve(false);
-      setEtape(2);
+      naviguer("studio", { remplacer: true });
       setToastInfo({ message: t.messages.projectOpened(board.title, board.slides.length) });
       void sauvegarderDansHistorique(board, { forcerNouveau: true });
     } catch (err) {
@@ -949,11 +967,61 @@ export function useAtelier(props: AtelierProps) {
     setToastInfo({ message: t.messages.imageApplied(img.name, num), peutAnnuler: true });
   };
 
-  const derniereSeqOuvertureRef = React.useRef<number>(0);
-  React.useEffect(() => {
-    if (!demandeOuverture || demandeOuverture.seq === derniereSeqOuvertureRef.current) return;
-    derniereSeqOuvertureRef.current = demandeOuverture.seq;
-    const { entry, mode } = demandeOuverture;
+  /** Enregistre ce qui ne l'est pas encore. Rend false si l'on préfère rester sur la présentation ouverte. */
+  const enregistrerAvantDeQuitter = async (): Promise<boolean> => {
+    if (!storyboard || !(modifieNonSauve || sauvegardeEnAttenteRef.current)) return true;
+    if (await sauvegarderDansHistorique(storyboard)) return true;
+    return window.confirm(t.messages.confirmLeaveUnsaved);
+  };
+
+  /** Ferme la présentation ouverte sans l'enregistrer et remet l'écran Préparer à zéro. */
+  const fermerPresentationOuverte = () => {
+    sessionRef.current += 1;
+    sauvegardeEnAttenteRef.current = false;
+    onHistoriqueActifChange(null);
+    setStoryboard(null);
+    setPileUndo([]);
+    setPileRedo([]);
+    setModifieNonSauve(false);
+    setHtmlDeck("");
+    setSlideActiveUid(null);
+    setMarkdown("");
+    setExtractionInfo(null);
+    setGalerieImages([]);
+    setGalerieOuverte(false);
+    setTexteSourceVisible(false);
+    setTitreSouhaite("");
+    setPublicCible("");
+    setConsigneSupplementaire("");
+    setAudiencePreset("direction");
+    choisirDuree(15);
+    selectionnerStyleIntegree("midnight");
+    setApparenceOuverte(false);
+    setErreur(null);
+    setToastInfo(null);
+  };
+
+  /** Écran Préparer vide. Sans présentation ouverte, une préparation déjà commencée est gardée. */
+  const nouvellePresentation = async () => {
+    if (storyboard) {
+      if (!(await enregistrerAvantDeQuitter())) return;
+      fermerPresentationOuverte();
+    }
+    naviguer("nouvelle");
+  };
+
+  const reprendrePresentation = (mode: ModeOuverture) => {
+    naviguer("studio");
+    if (mode === "presenter") presenter();
+  };
+
+  const ouvrirPresentation = async (entry: HistoryEntry, mode: ModeOuverture) => {
+    if (!(await enregistrerAvantDeQuitter())) return;
+    if (extractionEnCours) annulerRequeteEnCours();
+    sessionRef.current += 1;
+    const session = sessionRef.current;
+    sauvegardeEnAttenteRef.current = false;
+    onHistoriqueActifChange(entry.id);
     const board = attacherUids({ title: entry.title, subtitle: entry.subtitle, slides: entry.slides });
 
     ignorerAutoSauvegardeRef.current = true;
@@ -988,6 +1056,7 @@ export function useAtelier(props: AtelierProps) {
     setConsigneSupplementaire(entry.extra_instructions || "");
     if (dureeValide(entry.duration_minutes)) setDurationMinutes(entry.duration_minutes);
     setMarkdown(entry.markdown || "");
+    setExtractionInfo(null);
     setGalerieImages(Array.isArray(entry.gallery) ? entry.gallery : []);
     setSlideActiveUid(board.slides[0]?._uid ?? null);
     setNotesOuvertes({});
@@ -1002,7 +1071,7 @@ export function useAtelier(props: AtelierProps) {
     setErreur(null);
     setToastInfo({ message: t.history.reopenedToast(board.title) });
 
-    setEtape(2);
+    naviguer("studio");
     if (mode === "presenter") {
       // Rend directement avec les paramètres de l'entrée chargée
       setPresentationOuverte(true);
@@ -1037,6 +1106,7 @@ export function useAtelier(props: AtelierProps) {
           });
           if (rep.ok) {
             const html = await rep.text();
+            if (sessionRef.current !== session) return;
             setHtmlDeck(html);
             setHtmlObsolete(false);
           } else {
@@ -1049,7 +1119,7 @@ export function useAtelier(props: AtelierProps) {
         }
       })();
     }
-  }, [demandeOuverture, lang, t]);
+  };
 
   function fermerPresentation() {
     if (document.fullscreenElement) {
@@ -1062,7 +1132,7 @@ export function useAtelier(props: AtelierProps) {
   // Chaque écran s'ouvre en haut de page
   React.useEffect(() => {
     window.scrollTo(0, 0);
-  }, [etape]);
+  }, [page]);
 
   const presenter = () => {
     if (!storyboard) return;
@@ -1094,14 +1164,18 @@ export function useAtelier(props: AtelierProps) {
   const sauvegarderDansHistoriqueRef = React.useRef(sauvegarderDansHistorique);
   sauvegarderDansHistoriqueRef.current = sauvegarderDansHistorique;
   const ignorerAutoSauvegardeRef = React.useRef(true);
+  const sauvegardeEnAttenteRef = React.useRef(false);
   React.useEffect(() => {
     if (!storyboard) return;
     if (ignorerAutoSauvegardeRef.current) {
       ignorerAutoSauvegardeRef.current = false;
       return;
     }
+    sauvegardeEnAttenteRef.current = true;
     const minuteur = window.setTimeout(async () => {
-      if (await sauvegarderDansHistoriqueRef.current(storyboard)) setModifieNonSauve(false);
+      sauvegardeEnAttenteRef.current = false;
+      if (!(await sauvegarderDansHistoriqueRef.current(storyboard))) sauvegardeEnAttenteRef.current = true;
+      else if (!sauvegardeEnAttenteRef.current) setModifieNonSauve(false);
     }, 2500);
     return () => window.clearTimeout(minuteur);
   }, [storyboard, deckStyle, customAccent, selectedCustomThemeId, deckTransition, progressiveReveal]);
@@ -1252,11 +1326,9 @@ export function useAtelier(props: AtelierProps) {
     historiqueActifId,
     onHistoriqueActifChange,
     onHistoriqueModifie,
-    demandeOuverture,
     lang,
     t,
-    etape,
-    setEtape,
+    page,
     markdown,
     setMarkdown,
     extractionInfo,
@@ -1395,7 +1467,10 @@ export function useAtelier(props: AtelierProps) {
     supprimerSlide,
     ajouterSlide,
     appliquerImageGalerie,
-    derniereSeqOuvertureRef,
+    nouvellePresentation,
+    reprendrePresentation,
+    ouvrirPresentation,
+    fermerPresentationOuverte,
     fermerPresentation,
     presenter,
     sauvegarderDansHistoriqueRef,
