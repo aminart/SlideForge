@@ -28,6 +28,7 @@ from markitdown import MarkItDown
 from PIL import Image
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
+import import_html
 import polices
 import qualite
 import studiodock_ia
@@ -164,7 +165,8 @@ def _etat_ia() -> dict[str, object]:
 
 # --- SlideForge : schémas, extraction, storyboard IA et rendu HTML ---------------------------------------
 
-EXTENSIONS_AUTORISEES = {".pdf", ".docx", ".pptx", ".xlsx", ".md", ".markdown", ".txt"}
+EXTENSIONS_AUTORISEES = {".pdf", ".docx", ".pptx", ".xlsx", ".md", ".markdown", ".txt", ".html", ".htm"}
+EXTENSIONS_HTML = {".html", ".htm"}
 EXTENSIONS_TEXTE = {".md", ".markdown", ".txt"}  # déjà du texte : lu tel quel, sans MarkItDown
 TAILLE_MAX_FICHIER = 25 * 1024 * 1024  # 25 Mo
 
@@ -1434,6 +1436,18 @@ def _extraire_images_document(chemin_fichier: str, extension: str, limite: int =
                     except Exception:
                         continue
 
+        elif extension in EXTENSIONS_HTML:
+            for brut in import_html.images_integrees(Path(chemin_fichier).read_bytes()):
+                if len(images) >= limite:
+                    break
+                try:
+                    with Image.open(io.BytesIO(brut)) as img:
+                        item = _encoder_image_pil(img, f"Image {len(images) + 1}", len(images) + 1)
+                        if item:
+                            images.append(item)
+                except Exception:
+                    continue
+
         elif extension == ".pdf":
             import pdfplumber
             import pypdfium2 as pdfium
@@ -1902,7 +1916,7 @@ def _slug_fichier(titre: str) -> str:
 
 @app.post("/api/extract")
 async def extract_document(file: UploadFile = File(...)) -> dict[str, object]:
-    """Convertit un document uploadé (PDF, DOCX, PPTX, XLSX) en Markdown via MarkItDown ; MD et TXT sont lus tels quels."""
+    """Convertit un document uploadé en Markdown : PDF et Office via MarkItDown, pages HTML via import_html, texte tel quel."""
     nom_fichier = Path(file.filename or "document").name
     extension = Path(nom_fichier).suffix.lower()
     if extension not in EXTENSIONS_AUTORISEES:
@@ -1919,6 +1933,7 @@ async def extract_document(file: UploadFile = File(...)) -> dict[str, object]:
         raise HTTPException(status_code=413, detail="Le fichier dépasse la taille maximale autorisée (25 Mo).")
 
     chemin_temp: str | None = None
+    nb_slides_source = 0
     try:
         with tempfile.NamedTemporaryFile(suffix=extension, delete=False) as tmp:
             tmp.write(contenu)
@@ -1926,6 +1941,10 @@ async def extract_document(file: UploadFile = File(...)) -> dict[str, object]:
 
         if extension in EXTENSIONS_TEXTE:
             markdown = contenu.decode("utf-8-sig", errors="replace").strip()
+        elif extension in EXTENSIONS_HTML:
+            page = import_html.lire(contenu)
+            markdown = page.markdown
+            nb_slides_source = page.nb_slides
         else:
             resultat = MarkItDown().convert(chemin_temp)
             markdown = (resultat.text_content or "").strip()
@@ -1933,7 +1952,12 @@ async def extract_document(file: UploadFile = File(...)) -> dict[str, object]:
         if not markdown:
             raise HTTPException(
                 status_code=422,
-                detail="Aucun texte exploitable n'a pu être extrait de ce document.",
+                detail=(
+                    "Cette page HTML ne contient pas de texte lisible : elle le fabrique sans doute à l'ouverture. "
+                    "Enregistrez-la en PDF depuis votre navigateur, puis importez le PDF."
+                    if extension in EXTENSIONS_HTML
+                    else "Aucun texte exploitable n'a pu être extrait de ce document."
+                ),
             )
 
         images_extraites = _extraire_images_document(chemin_temp, extension)
@@ -1944,6 +1968,8 @@ async def extract_document(file: UploadFile = File(...)) -> dict[str, object]:
             "characters": len(markdown),
             "words": len(markdown.split()),
             "images": images_extraites,
+            # Présentation HTML : nombre de slides d'origine (0 si la page n'en a pas)
+            "source_slides": nb_slides_source,
         }
     except HTTPException:
         raise
@@ -2593,6 +2619,15 @@ def render_deck(demande: RenderRequest) -> HTMLResponse:
         total_estimated_seconds=total_secondes,
         total_estimated_label=_formater_duree_fr(total_secondes),
         lang=demande.language,
+        # De quoi rouvrir la page exportée dans l'app (les slides sont déjà dans la page) ; jamais le document source.
+        project={
+            "title": demande.title,
+            "subtitle": demande.subtitle,
+            "custom_accent": demande.custom_accent,
+            "custom_theme": {k: v for k, v in custom_theme_ctx.items() if k != "on_accent"} if custom_theme_ctx else None,
+            "footer_text": demande.footer_text,
+            "footer_image": demande.footer_image,
+        },
     )
 
     nom_sortie = f"{_slug_fichier(demande.title)}.html"

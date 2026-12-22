@@ -8,7 +8,7 @@ import {
   type Slide,
   type SlideLayout,
 } from "./SlideCanvas";
-import { type Page, type AudiencePreset, type DurationMinutes, type SlideUI, type StoryboardUI } from "./types";
+import { type Page, type AudiencePreset, type DurationMinutes, type SlideUI, type StoryboardUI, type ProjetSlideForge } from "./types";
 
 export const MIME_SLIDE_DND = "application/x-slideforge-slide";
 
@@ -235,7 +235,7 @@ export const MODELES_MERMAID: { label: string; code: string }[] = [
   { label: "Répartition", code: 'pie title Impact estimé\n  "Temps gagné" : 62\n  "Temps restant" : 38' },
 ];
 
-export const EXTENSIONS_ACCEPTEES = ".pdf,.docx,.pptx,.xlsx,.md,.markdown,.txt";
+export const EXTENSIONS_ACCEPTEES = ".pdf,.docx,.pptx,.xlsx,.md,.markdown,.txt,.html,.htm";
 export const CHIP_BTN_CLASS =
   "nn-chip cursor-pointer border border-line bg-surface hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 
@@ -319,4 +319,36 @@ export const extraireStatAutomatique = (slide: Slide): string => {
   const source = [slide.headline, ...slide.body_items].join(" ");
   const match = source.match(/[-+]?\d+(?:[.,]\d+)?\s?(?:%|×|x|€|k€|M€|min|h|j)?/i);
   return match ? match[0].trim() : "";
+};
+
+/**
+ * Projet contenu dans une page web exportée par SlideForge, ou null si la page vient d'ailleurs.
+ * La page est seulement lue : DOMParser n'exécute pas ses scripts.
+ */
+export const projetDepuisPageHtml = (html: string): Partial<ProjetSlideForge> | null => {
+  const page = new DOMParser().parseFromString(html, "text/html");
+  const lireJson = (id: string) => {
+    try {
+      return JSON.parse(page.getElementById(id)?.textContent ?? "null");
+    } catch {
+      return null;
+    }
+  };
+  const slides = lireJson("slideforge-data");
+  if (!Array.isArray(slides) || slides.length === 0) return null;
+  const config = lireJson("slideforge-config") ?? {};
+  // Les pages exportées avant l'ajout de « project » n'ont que leur titre, leur palette et leurs réglages
+  const projet = config.project ?? {};
+  return {
+    storyboard: { title: projet.title || page.title, subtitle: projet.subtitle || "", slides },
+    style: config.style,
+    transition: config.transition,
+    progressive_reveal: config.progressive_reveal,
+    duration_minutes: config.duration_minutes,
+    language: config.lang,
+    custom_accent: projet.custom_accent ?? undefined,
+    custom_theme: projet.custom_theme,
+    footer_text: projet.footer_text,
+    footer_image: projet.footer_image,
+  };
 };

@@ -2144,7 +2144,8 @@
     "duration_minutes": duration_minutes | default(15),
     "main_count": main_count | default(slides|length),
     "total_estimated_seconds": total_estimated_seconds | default(0),
-    "lang": "en" if is_en else "fr"
+    "lang": "en" if is_en else "fr",
+    "project": project | default(none)
   } | tojson }}</script>
   <script>
     (function () {
