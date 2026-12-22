@@ -5,7 +5,7 @@ par slide, peu de mots à l'écran, et l'essentiel du discours dans les notes de
 
 ## Ce que fait l'app
 
-1. **Préparer.** Déposez un document (PDF, Word, PowerPoint, Excel, Markdown ou texte, 25 Mo au plus) ou collez du texte,
+1. **Préparer.** Depuis la page d'accueil « Mes présentations », cliquez sur « Créer une nouvelle présentation ». Déposez un document (PDF, Word, PowerPoint, Excel, Markdown ou texte, 25 Mo au plus) ou collez du texte,
    puis choisissez le public (direction, équipe, client) et la durée (5, 15 ou 30 minutes). Dans « Plus
    d'options » : titre, précision sur le public, palette, nombre de slides, rythme sombre / clair et annexes de
    questions-réponses.
@@ -14,7 +14,7 @@ par slide, peu de mots à l'écran, et l'essentiel du discours dans les notes de
    - les **slides**, qui suivent ce plan ;
    - une **relecture** par un « directeur artistique », guidée par des contrôles automatiques : chiffres absents du
      document, slides trop chargées, titres trop longs, layouts incomplets.
-3. **Atelier.** Chaque slide se modifie directement : texte, mise en page (17 layouts : chiffre clé, contraste,
+3. **Studio.** Le 2ᵉ onglet, accessible dès qu'une présentation est ouverte. Chaque slide se modifie directement : texte, mise en page (17 layouts : chiffre clé, contraste,
    trois piliers, frise, barres, colonnes, face-à-face, répartition, tableau comparatif, jauge, courbe, schéma sur
    mesure…), thème sombre ou clair, données des graphiques,
    schémas Mermaid, images extraites du document, notes. On peut reformuler une slide avec l'IA. Les points à
@@ -26,8 +26,8 @@ par slide, peu de mots à l'écran, et l'essentiel du discours dans les notes de
    - un **mémo oral** imprimable (miniatures, notes et minutage) ;
    - le **projet** (`.slideforge.json`), pour le rouvrir plus tard.
 
-Chaque présentation s'enregistre seule dans l'**historique**. Les thèmes personnalisés (couleurs, polices, logo) se
-créent dans le panneau Apparence. Historique et thèmes sont gardés sur le poste, dans le dossier de l'utilisateur
+Chaque présentation s'enregistre seule dans **Mes présentations**, la page d'accueil, d'où on la rouvre. Les thèmes personnalisés (couleurs, polices, logo) se
+créent dans le panneau Apparence. Présentations et thèmes sont gardés sur le poste, dans le dossier de l'utilisateur
 (Windows : `%APPDATA%\SlideForge` ; Mac : `~/Library/Application Support/SlideForge`).
 
 L'IA n'est jamais appelée directement par l'interface : le serveur utilise la connexion et le modèle réglés dans
@@ -66,11 +66,11 @@ Les tests de `tests/test_contrat.py` vérifient le contrat de Studio Dock : ils 
 | `backend/templates/memo.html` | Gabarit du mémo oral. |
 | `backend/app_info.py` | Identité de l'app (identifiant `slideforge`, port 8110). |
 | `backend/launcher.py` | Point d'entrée de l'exe : contrat de Studio Dock. À ne pas modifier. |
-| `frontend/src/App.tsx` | Coquille de l'app : en-tête, navigation entre Atelier, Historique et À propos. |
+| `frontend/src/App.tsx` | Coquille de l'app : en-tête, navigation entre Mes présentations, Studio et À propos. |
 | `frontend/src/atelier/useAtelier.tsx` | État et actions de l'atelier : génération, édition, annuler / rétablir, export, historique. |
-| `frontend/src/atelier/EcranPreparer.tsx`, `EcranAtelier.tsx` | Les deux écrans, qui reçoivent l'état de `useAtelier`. |
+| `frontend/src/atelier/EcranPreparer.tsx`, `EcranAtelier.tsx` | Les écrans Préparer et Studio, qui reçoivent l'état de `useAtelier`. |
 | `frontend/src/atelier/` (autres) | Éditeurs (schéma, données, SVG, reformulation), thèmes personnalisés, petits composants. |
-| `frontend/src/pages/` | Historique et À propos. |
+| `frontend/src/pages/` | Mes présentations (page d'accueil) et À propos. |
 | `frontend/src/types.ts`, `outils.ts`, `BarreChargement.tsx` | Types partagés, constantes et utilitaires, barre de génération. |
 | `frontend/src/SlideCanvas.tsx` | Slide 16:9 modifiable de l'Atelier. |
 | `frontend/src/i18n.ts` | Textes en français et en anglais. |
