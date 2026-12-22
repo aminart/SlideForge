@@ -17,6 +17,9 @@ import {
   telechargerFichier,
   imprimerHtmlEnPdf,
   extraireStatAutomatique,
+  projetDepuisPageHtml,
+  SLIDES_MAX,
+  SLIDES_MIN,
 } from "../outils";
 import {
   SlideCanvas,
@@ -391,6 +394,11 @@ export function useAtelier(props: AtelierProps) {
         characters: donnees.characters,
         imagesCount: images.length,
       });
+      if (donnees.source_slides >= 2) {
+        // Une présentation existante : on propose de garder son découpage, la consigne reste modifiable
+        setNbSlides(Math.max(SLIDES_MIN, Math.min(SLIDES_MAX, donnees.source_slides)));
+        setConsigneSupplementaire((c) => c.trim() || t.messages.keepSourceSlides(donnees.source_slides));
+      }
       if (!titreSouhaite) {
         const nomSansExt = String(donnees.filename).replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
         setTitreSouhaite(nomSansExt);
@@ -749,12 +757,24 @@ export function useAtelier(props: AtelierProps) {
     void sauvegarderDansHistorique(storyboard);
   };
 
-  const ouvrirProjetJson = async (fichier: File) => {
+  /** Tout fichier choisi ou déposé : un projet ou une page SlideForge se rouvre, le reste sert de document source. */
+  const ouvrirFichier = async (fichier: File) => {
+    const nom = fichier.name.toLowerCase();
+    if (nom.endsWith(".json")) return ouvrirProjet(async () => JSON.parse(await fichier.text()));
+    if (/\.html?$/.test(nom)) {
+      const projet = projetDepuisPageHtml(await fichier.text());
+      if (projet) return ouvrirProjet(async () => projet);
+    }
+    return extraireFichier(fichier);
+  };
+
+  const ouvrirProjet = async (
+    lire: () => Promise<Partial<ProjetSlideForge> & { title?: string; subtitle?: string; slides?: Slide[] }>,
+  ) => {
     setErreur(null);
     setToastInfo(null);
     try {
-      const texte = await fichier.text();
-      const donnees = JSON.parse(texte) as Partial<ProjetSlideForge> & { title?: string; subtitle?: string; slides?: Slide[] };
+      const donnees = await lire();
       const brutBoard =
         donnees.storyboard && Array.isArray(donnees.storyboard.slides)
           ? donnees.storyboard
@@ -766,7 +786,11 @@ export function useAtelier(props: AtelierProps) {
         throw new Error(t.messages.invalidProject);
       }
 
-      const board = attacherUids(brutBoard);
+      // Une image distante ne serait ni exportable ni privée : seules les images intégrées sont gardées
+      const slides = brutBoard.slides.map((s) =>
+        s.image_data && !s.image_data.startsWith("data:image/") ? { ...s, image_data: null } : s,
+      );
+      const board = attacherUids({ ...brutBoard, slides });
       sessionRef.current += 1;
       ignorerAutoSauvegardeRef.current = true;
       setStoryboard(board);
@@ -790,7 +814,7 @@ export function useAtelier(props: AtelierProps) {
       }
       setLangueChoisie(donnees.language === "fr" || donnees.language === "en" ? donnees.language : null);
       setFooterText(typeof donnees.footer_text === "string" ? donnees.footer_text : "");
-      setFooterImage(typeof donnees.footer_image === "string" ? donnees.footer_image : null);
+      setFooterImage(donnees.footer_image?.startsWith("data:image/") ? donnees.footer_image : null);
       if (typeof donnees.progressive_reveal === "boolean") setProgressiveReveal(donnees.progressive_reveal);
       if (donnees.audience_preset && AUDIENCES.some((a) => a.value === donnees.audience_preset)) {
         setAudiencePreset(donnees.audience_preset);
@@ -807,7 +831,7 @@ export function useAtelier(props: AtelierProps) {
       setModifieNonSauve(false);
       naviguer("studio", { remplacer: true });
       setToastInfo({ message: t.messages.projectOpened(board.title, board.slides.length) });
-      void sauvegarderDansHistorique(board, { forcerNouveau: true });
+      enregistrerProjetOuvertRef.current = true;
     } catch (err) {
       setErreur(err instanceof Error ? err.message : t.messages.invalidProject);
     }
@@ -1197,11 +1221,17 @@ export function useAtelier(props: AtelierProps) {
   const sauvegarderDansHistoriqueRef = React.useRef(sauvegarderDansHistorique);
   sauvegarderDansHistoriqueRef.current = sauvegarderDansHistorique;
   const ignorerAutoSauvegardeRef = React.useRef(true);
+  const enregistrerProjetOuvertRef = React.useRef(false);
   const sauvegardeEnAttenteRef = React.useRef(false);
   React.useEffect(() => {
     if (!storyboard) return;
     if (ignorerAutoSauvegardeRef.current) {
       ignorerAutoSauvegardeRef.current = false;
+      if (enregistrerProjetOuvertRef.current) {
+        // Après le rendu : la palette, la langue et le pied de page du projet sont alors en place
+        enregistrerProjetOuvertRef.current = false;
+        void sauvegarderDansHistoriqueRef.current(storyboard, { forcerNouveau: true });
+      }
       return;
     }
     sauvegardeEnAttenteRef.current = true;
@@ -1498,7 +1528,7 @@ export function useAtelier(props: AtelierProps) {
     rendreHtml,
     exporterMemoOral,
     sauvegarderProjetJson,
-    ouvrirProjetJson,
+    ouvrirFichier,
     modifierSlideParUid,
     changerLayoutSlide,
     reordonnerParUid,

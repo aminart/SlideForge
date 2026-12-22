@@ -5,7 +5,7 @@ par slide, peu de mots à l'écran, et l'essentiel du discours dans les notes de
 
 ## Ce que fait l'app
 
-1. **Préparer.** Depuis la page d'accueil « Mes présentations », cliquez sur « Créer une nouvelle présentation ». Déposez un document (PDF, Word, PowerPoint, Excel, Markdown ou texte, 25 Mo au plus) ou collez du texte,
+1. **Préparer.** Depuis la page d'accueil « Mes présentations », cliquez sur « Créer une nouvelle présentation ». Déposez un document (PDF, Word, PowerPoint, Excel, page HTML, Markdown ou texte, 25 Mo au plus) ou collez du texte,
    puis choisissez le public (direction, équipe, client) et la durée (5, 15 ou 30 minutes). Dans « Plus
    d'options » : titre, précision sur le public, palette, nombre de slides, rythme sombre / clair et annexes de
    questions-réponses.
@@ -60,6 +60,7 @@ Les tests de `tests/test_contrat.py` vérifient le contrat de Studio Dock : ils 
 | Fichier | Rôle |
 |---|---|
 | `backend/main.py` | API : extraction du document, storyboard IA en trois passes, reformulation, rendu du deck et du mémo, historique, thèmes. |
+| `backend/import_html.py` | Lecture d'une présentation HTML faite ailleurs : texte slide par slide, images intégrées. |
 | `backend/qualite.py` | Contrôles sans IA : chiffres introuvables dans le document, densité des slides, structure des layouts. |
 | `backend/polices.py`, `backend/fonts/` | Polices libres (OFL) intégrées au deck exporté. |
 | `backend/templates/deck.html` | Gabarit du deck : layouts, transitions, ajustement du texte, outils de présentation. |

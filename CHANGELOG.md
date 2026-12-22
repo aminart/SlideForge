@@ -4,6 +4,9 @@
 
 ### Ajouté
 
+- Présentations HTML : une page exportée par SlideForge se rouvre telle quelle dans le studio, sans IA. Une page faite
+  ailleurs sert de document source : l'IA refait des slides modifiables avec son texte et ses images intégrées, en
+  gardant son découpage. Son design d'origine n'est pas repris.
 - Langue des slides (français ou anglais) au choix dans « Nouvelle présentation », indépendante de la langue de
   l'interface et de celle du document. Elle est gardée avec la présentation.
 - Pied de page de la présentation (panneau Apparence) : un texte, une image, ou les deux, en bas de chaque slide, dans
@@ -21,6 +24,7 @@
 
 ### Corrigé
 
+- Un projet rouvert garde dans la liste sa palette, son thème et ses réglages, et non ceux de l'écran précédent.
 - Les miniatures du studio ne centrent plus les titres alignés à gauche.
 - Ouvrir une autre présentation juste après une modification ne perd plus cette modification, et une présentation
   générée pendant qu'une autre est ouverte rejoint la liste sans la remplacer.

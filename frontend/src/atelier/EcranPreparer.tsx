@@ -54,9 +54,8 @@ export const EcranPreparer: React.FC<{ a: Atelier }> = ({ a }) => {
     annulerAction,
     annulerRequeteEnCours,
     choisirDuree,
-    extraireFichier,
     genererSlides,
-    ouvrirProjetJson,
+    ouvrirFichier,
     chargementActif,
   } = a;
   const dureeProposee = DUREES.some((d) => d.value === durationMinutes);
@@ -143,12 +142,7 @@ export const EcranPreparer: React.FC<{ a: Atelier }> = ({ a }) => {
             e.preventDefault();
             setGlisserDocument(false);
             const fichier = e.dataTransfer.files?.[0];
-            if (!fichier) return;
-            if (fichier.name.toLowerCase().endsWith(".json")) {
-              void ouvrirProjetJson(fichier);
-            } else {
-              void extraireFichier(fichier);
-            }
+            if (fichier) void ouvrirFichier(fichier);
           }}
           className={`flex flex-col items-center justify-center gap-3 rounded-[14px] border-2 border-dashed px-6 py-10 text-center transition-colors ${
             glisserDocument ? "border-accent bg-accent-soft" : "border-line-dashed bg-surface"

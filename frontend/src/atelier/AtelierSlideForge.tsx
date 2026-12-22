@@ -16,8 +16,7 @@ export const AtelierSlideForge: React.FC<{ a: Atelier }> = ({ a }) => {
     renduEnCours,
     inputDocumentRef,
     inputProjetRef,
-    extraireFichier,
-    ouvrirProjetJson,
+    ouvrirFichier,
     fermerPresentation,
     chargementActif,
   } = a;
@@ -26,11 +25,11 @@ export const AtelierSlideForge: React.FC<{ a: Atelier }> = ({ a }) => {
       <input
         ref={inputProjetRef}
         type="file"
-        accept=".json,application/json"
+        accept=".json,.html,.htm"
         className="hidden"
         onChange={(e) => {
           const fichier = e.target.files?.[0];
-          if (fichier) void ouvrirProjetJson(fichier);
+          if (fichier) void ouvrirFichier(fichier);
           e.target.value = "";
         }}
       />
@@ -41,7 +40,7 @@ export const AtelierSlideForge: React.FC<{ a: Atelier }> = ({ a }) => {
         className="hidden"
         onChange={(e) => {
           const fichier = e.target.files?.[0];
-          if (fichier) void extraireFichier(fichier);
+          if (fichier) void ouvrirFichier(fichier);
           e.target.value = "";
         }}
       />
