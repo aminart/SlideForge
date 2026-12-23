@@ -2,6 +2,16 @@
 
 ## [Non publié]
 
+### Ajouté
+
+- Bouton « Aperçu » du studio : la slide en cours s'ouvre directement en plein écran, telle qu'en présentation, sans
+  repasser par les précédentes. Échap ramène au studio, sur la même slide.
+
+### Modifié
+
+- Les notes pour l'oral sont visibles par défaut dans le studio, et leur champ s'agrandit tout seul pour montrer tout le
+  texte. Le bouton « Notes » les masque ou les remet pour toutes les slides.
+
 ## [0.6.0] — 2026-12-23
 
 ### Ajouté

@@ -121,3 +121,11 @@ def test_deck_rejoue_l_apercu_sur_demande_et_garde_son_echelle():
     assert "body.is-apercu .hud" in html
     # La scène 16:9 ne doit pas être rétrécie par le flex dans une fenêtre étroite.
     assert "flex: none;\n      width: var(--stage-w);" in html
+
+
+def test_deck_s_ouvre_sur_la_slide_a_apercevoir():
+    html = client.post(
+        "/api/render", json={"title": "Aperçu", "slides": [{"layout": "takeaway", "theme": "dark", "headline": "x"}]}
+    ).text
+    # Nom donné à l'iframe par le studio (AtelierSlideForge.tsx)
+    assert r"window.name.match(/^slideforge-slide-(\d+)$/)" in html
