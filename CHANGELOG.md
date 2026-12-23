@@ -2,6 +2,11 @@
 
 ## [Non publié]
 
+### Corrigé
+
+- Studio : la barre d'espace fonctionne à nouveau en écrivant dans les slides à trois cartes, avant / après et
+  chronologie. L'espace tapée à la fin d'un titre ou d'un texte était effacée aussitôt.
+
 ## [0.6.0] — 2026-12-23
 
 ### Ajouté
