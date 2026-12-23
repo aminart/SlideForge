@@ -5,6 +5,7 @@ import { GraphiqueComparaison, LAYOUTS_COMPARAISON, PasDeDonnees } from "./Graph
 import { CLE_STAT, cleDonnee, proprietesChiffre } from "./explications";
 import { ajusterTexteSlide } from "./ajusterTexte";
 import { renderMermaidToSvg } from "./mermaidSvg";
+import { CalqueVisuels, classesVisuels, lireImage, reservesVisuels, type Visuel } from "./Visuels";
 
 export type SlideLayout =
   | "hero_title"
@@ -101,6 +102,8 @@ export interface Slide {
   series_labels?: string[];
   table_data?: TableData | null;
   target_percent?: number | null;
+  /** Visuels ajoutés par l'orateur, possibles sur toutes les mises en page. */
+  visuals?: Visuel[];
   is_appendix?: boolean;
   speaker_notes: string;
   act?: string;
@@ -128,6 +131,11 @@ interface SlideCanvasProps {
   onExpliquer?: (cle: string, saisir: boolean) => void;
   /** Chiffre dont l'explication est ouverte. */
   chiffreActif?: string | null;
+  /** Image déposée sur la slide : le parent choisit où elle va (emplacement prévu ou visuel ajouté). */
+  onImageDeposee?: (dataUrl: string, nom: string) => void;
+  visuelActif?: string | null;
+  onVisuelActif?: (id: string | null) => void;
+  onVisuels?: (visuels: Visuel[], avecHistorique: boolean) => void;
 }
 
 // Les SVG libres (écrits par l'IA ou collés par l'utilisateur) passent par DOMPurify (liste blanche, profil SVG)
@@ -161,24 +169,6 @@ const nettoyerSvgClient = (brut: string): string => {
     FORBID_TAGS: ["a", "image", "style", "foreignObject", "animate", "animateMotion", "animateTransform", "set"],
   });
 };
-
-const lireImageEnBase64 = (fichier: File, messageInvalide: string): Promise<string> =>
-  new Promise((resolve, reject) => {
-    if (!fichier.type.startsWith("image/")) {
-      reject(new Error(messageInvalide));
-      return;
-    }
-    const lecteur = new FileReader();
-    lecteur.onload = () => {
-      if (typeof lecteur.result === "string" && lecteur.result.startsWith("data:image/")) {
-        resolve(lecteur.result);
-      } else {
-        reject(new Error("Impossible de convertir cette image en Base64."));
-      }
-    };
-    lecteur.onerror = () => reject(new Error("Erreur lors de la lecture du fichier image."));
-    lecteur.readAsDataURL(fichier);
-  });
 
 const splitPair = (texte: string, labelParDefaut: string): [string, string] => {
   const idx = texte.indexOf(":");
@@ -244,6 +234,10 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   onOverflowChange,
   onExpliquer,
   chiffreActif = null,
+  onImageDeposee,
+  visuelActif = null,
+  onVisuelActif,
+  onVisuels,
 }) => {
   const { lang, t } = useLang();
   const c = t.canvas;
@@ -314,25 +308,28 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     update({ body_items: [...slide.body_items, initial] });
   };
 
-  const traiterImage = async (fichier: File) => {
+  const traiterImage = async (fichier: File, depose = false) => {
     if (!editable) return;
     onError?.(null);
     try {
-      const dataUrl = await lireImageEnBase64(fichier, c.invalidImage);
-      update({ image_data: dataUrl });
+      const dataUrl = await lireImage(fichier, t.image);
+      if (depose && onImageDeposee) onImageDeposee(dataUrl, fichier.name);
+      else update({ image_data: dataUrl });
     } catch (err) {
       onError?.(err instanceof Error ? err.message : c.invalidImage);
     }
   };
 
-  const traiterDropImage = (e: React.DragEvent) => {
+  /** Dans le cadre prévu par la mise en page, l'image le remplit ; ailleurs, le parent décide. */
+  const traiterDropImage = (e: React.DragEvent, dansCadre = false) => {
     if (!editable) return;
     const urlGalerie = e.dataTransfer.getData(MIME_IMAGE_GALERIE);
     if (urlGalerie && urlGalerie.startsWith("data:image/")) {
       e.preventDefault();
       e.stopPropagation();
       setGlisserImage(false);
-      update({ image_data: urlGalerie });
+      if (onImageDeposee && !dansCadre) onImageDeposee(urlGalerie, "");
+      else update({ image_data: urlGalerie });
       return;
     }
     const fichier = e.dataTransfer.files?.[0];
@@ -340,7 +337,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       e.preventDefault();
       e.stopPropagation();
       setGlisserImage(false);
-      void traiterImage(fichier);
+      void traiterImage(fichier, !dansCadre);
     }
   };
 
@@ -386,14 +383,15 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       />
     ) : null;
 
-  const estFullBleed = slide.layout === "full_bleed_image";
+  const visuels = slide.visuals ?? [];
 
   return (
     <div
       ref={wrapperRef}
-      className="sf-canvas-wrapper"
+      className={`sf-canvas-wrapper ${glisserImage ? "sf-depot-image" : ""}`}
+      onPointerDown={editable && visuelActif ? () => onVisuelActif?.(null) : undefined}
       onDragOver={
-        editable && estFullBleed
+        editable
           ? (e) => {
               if (!accepteDropImage(e)) return;
               e.preventDefault();
@@ -402,8 +400,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             }
           : undefined
       }
-      onDragLeave={editable && estFullBleed ? () => setGlisserImage(false) : undefined}
-      onDrop={editable && estFullBleed ? traiterDropImage : undefined}
+      onDragLeave={editable ? () => setGlisserImage(false) : undefined}
+      onDrop={editable ? traiterDropImage : undefined}
     >
       {renderFileInput()}
       <div
@@ -435,7 +433,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           } as React.CSSProperties
         }
       >
-        <section ref={slideSectionRef} className={`sf-slide sf-layout-${slide.layout}${avecPied ? " sf-avec-pied" : ""}`} data-theme={slide.theme}>
+        <section ref={slideSectionRef} className={`sf-slide sf-layout-${slide.layout}${avecPied ? " sf-avec-pied" : ""}${classesVisuels(visuels)}`} style={reservesVisuels(visuels)} data-theme={slide.theme}>
           {slide.is_appendix && <span className="sf-appendix-flag">{c.appendixFlag}</span>}
           {/* ==================== 1. hero_title ==================== */}
           {slide.layout === "hero_title" && (
@@ -726,7 +724,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                     : undefined
                 }
                 onDragLeave={editable ? () => setGlisserImage(false) : undefined}
-                onDrop={editable ? traiterDropImage : undefined}
+                onDrop={editable ? (e) => traiterDropImage(e, true) : undefined}
                 onClick={
                   editable
                     ? (e) => {
@@ -1325,6 +1323,13 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               </div>
             </>
           )}
+          <CalqueVisuels
+            visuels={visuels}
+            editable={editable}
+            actif={visuelActif}
+            onActif={onVisuelActif}
+            onChange={onVisuels}
+          />
           {avecPied && (
             <footer className="sf-slide-footer">
               {imagePied && <img className="sf-slide-footer-logo" src={imagePied} alt="" />}

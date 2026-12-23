@@ -687,6 +687,33 @@
       backdrop-filter: blur(8px);
     }
 
+    /* Visuels ajoutés par l'orateur, sur toute mise en page (mêmes règles dans frontend/src/visuels.css).
+       --reserve-* : largeur prise par la colonne de visuels ; le texte se resserre d'autant. */
+    .slide.visuel-droite { padding-right: calc(var(--reserve-droite) + 40px); }
+    .slide.visuel-gauche { padding-left: calc(var(--reserve-gauche) + 40px); }
+    .visuels-colonne {
+      position: absolute;
+      top: 72px;
+      bottom: 72px;
+      z-index: 5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+    }
+    .slide.avec-pied .visuels-colonne { bottom: 96px; }
+    .visuels-colonne.cote-droite { right: 56px; width: calc(var(--reserve-droite) - 56px); }
+    .visuels-colonne.cote-gauche { left: 56px; width: calc(var(--reserve-gauche) - 56px); }
+    .visuel { position: relative; min-width: 0; min-height: 0; color: var(--s-ink); }
+    .visuels-colonne .visuel { flex: 0 1 auto; max-width: 100%; display: flex; }
+    .visuel.est-libre { position: absolute; z-index: 5; }
+    .visuel img { display: block; width: 100%; height: auto; min-height: 0; object-fit: contain; border-radius: 12px; }
+    .visuel-schema, .visuel-schema svg { display: block; width: 100%; }
+    .visuel-schema svg { height: auto; max-height: 100%; }
+    .visuel.is-zoomable { cursor: zoom-in; }
+    .visuel.is-zoomable:focus-visible { outline: 3px solid #8293FF; outline-offset: 2px; }
+
     /* Badge discret sur les slides d'annexe Q&A */
     .appendix-flag {
       position: absolute;
@@ -1248,6 +1275,17 @@
     .cell-yes { background: var(--s-accent); color: var(--s-on-accent, #FFFFFF); }
     .cell-no { background: var(--s-surface-strong); color: var(--s-ink-muted); }
 
+    /* Mises en page serrées par un visuel sur le côté */
+    :is(.slide.visuel-droite, .slide.visuel-gauche) .donut-grid { grid-template-columns: 230px minmax(0, 1fr); gap: 36px; }
+    :is(.slide.visuel-droite, .slide.visuel-gauche) :is(.donut-stage, .donut-svg) { width: 220px; height: 220px; }
+    :is(.slide.visuel-droite, .slide.visuel-gauche).layout-donut_metric .headline { font-size: 38px; }
+    :is(.slide.visuel-droite, .slide.visuel-gauche) .donut-center-stat { font-size: 46px; }
+    :is(.slide.visuel-droite, .slide.visuel-gauche) .versus-grid { gap: 14px; }
+    :is(.slide.visuel-droite, .slide.visuel-gauche) .versus-card { padding: 26px 22px; }
+    :is(.slide.visuel-droite, .slide.visuel-gauche) .versus-value { font-size: 56px; }
+    :is(.slide.visuel-droite, .slide.visuel-gauche) .compare-table :is(th, td) { padding: 12px 10px; }
+    :is(.slide.visuel-droite, .slide.visuel-gauche) .compare-table thead th { font-size: 15px; letter-spacing: 0; }
+
     /* ==================== Layout 13: custom_visual ==================== */
     .layout-custom_visual {
       justify-content: flex-start;
@@ -1634,8 +1672,11 @@
     <div class="stage-shell" id="stageShell" role="region" aria-label="{{ title }}">
       <div class="slides-root" id="slidesRoot">
         {% for slide in slides %}
+        {% set v_droite = slide.visuals | selectattr("place", "equalto", "right") | list %}
+        {% set v_gauche = slide.visuals | selectattr("place", "equalto", "left") | list %}
         <section
-          class="slide layout-{{ slide.layout }}{% if loop.first %} is-active active{% endif %}{% if slide.is_appendix %} is-appendix{% endif %}{% if footer_image or footer_text %} avec-pied{% endif %}"
+          class="slide layout-{{ slide.layout }}{% if loop.first %} is-active active{% endif %}{% if slide.is_appendix %} is-appendix{% endif %}{% if footer_image or footer_text %} avec-pied{% endif %}{% if v_droite %} visuel-droite{% endif %}{% if v_gauche %} visuel-gauche{% endif %}"
+          {% if v_droite or v_gauche %}style="{% if v_droite %}--reserve-droite: {{ (v_droite | map(attribute='w') | max * 12.8 + 56) | round(1) }}px;{% endif %}{% if v_gauche %}--reserve-gauche: {{ (v_gauche | map(attribute='w') | max * 12.8 + 56) | round(1) }}px;{% endif %}"{% endif %}
           data-index="{{ loop.index0 }}"
           data-layout="{{ slide.layout }}"
           data-theme="{{ slide.theme }}"
@@ -2006,6 +2047,28 @@
             </div>
             {% endif %}
           {% endif %}
+          {% set slide_idx = loop.index0 %}
+          {% macro visuel(v, rang) %}
+          <div
+            class="visuel is-zoomable{% if v.kind == 'diagram' %} est-schema{% endif %}{% if v.place == 'free' %} est-libre{% endif %}"
+            {% if v.place == 'free' %}style="left: {{ v.x }}%; top: {{ v.y }}%; width: {{ v.w }}%;"{% else %}style="width: {{ (v.w * 12.8) | round(1) }}px;"{% endif %}
+            data-zoom-caption="{{ v.alt or slide.headline }}"
+          >
+            {% if v.kind == 'diagram' %}
+            <div class="visuel-schema mermaid-live" data-mermaid-idx="{{ slide_idx }}" data-visuel-idx="{{ rang }}"></div>
+            {% else %}
+            <img src="{{ v.src }}" alt="{{ v.alt }}" />
+            {% endif %}
+          </div>
+          {% endmacro %}
+          {% for cote, place in [("droite", "right"), ("gauche", "left")] %}
+          {% if slide.visuals | selectattr("place", "equalto", place) | list %}
+          <div class="visuels-colonne cote-{{ cote }}">
+            {% for v in slide.visuals %}{% if v.place == place %}{{ visuel(v, loop.index0) }}{% endif %}{% endfor %}
+          </div>
+          {% endif %}
+          {% endfor %}
+          {% for v in slide.visuals %}{% if v.place == "free" %}{{ visuel(v, loop.index0) }}{% endif %}{% endfor %}
           {% if footer_image or footer_text %}
           <footer class="slide-footer">
             {% if footer_image %}<img class="slide-footer-logo" src="{{ footer_image }}" alt="" />{% endif %}
@@ -2446,9 +2509,9 @@
       document.querySelectorAll(".mermaid-live[data-mermaid-idx]").forEach(function (el) {
         const idx = Number(el.getAttribute("data-mermaid-idx"));
         const slide = SLIDES_DATA[idx];
-        if (slide && slide.diagram_code) {
-          el.innerHTML = renderMermaidToSvg(slide.diagram_code);
-        }
+        const rang = el.getAttribute("data-visuel-idx");
+        const code = slide && (rang === null ? slide.diagram_code : ((slide.visuals || [])[Number(rang)] || {}).code);
+        if (code) el.innerHTML = renderMermaidToSvg(code);
       });
 
       /* ==================== Initialisation du moteur de présentation ==================== */
@@ -2746,7 +2809,7 @@
         }
       }
 
-      document.querySelectorAll(".visual-frame.is-zoomable, .custom-svg-wrap.is-zoomable").forEach(function (frame) {
+      document.querySelectorAll(".visual-frame.is-zoomable, .custom-svg-wrap.is-zoomable, .visuel.is-zoomable").forEach(function (frame) {
         frame.setAttribute("tabindex", "0");
         frame.setAttribute("role", "button");
         frame.setAttribute("aria-label", "Agrandir le visuel : " + (frame.getAttribute("data-zoom-caption") || ""));
@@ -3139,8 +3202,13 @@
         const style = getComputedStyle(node);
         const haut = cadre.top + (parseFloat(style.paddingTop) || 0) * 0.5 * echelle;
         const bas = cadre.bottom - (parseFloat(style.paddingBottom) || 0) * 0.5 * echelle;
-        const gauche = cadre.left + (parseFloat(style.paddingLeft) || 0) * 0.5 * echelle;
-        const droite = cadre.right - (parseFloat(style.paddingRight) || 0) * 0.5 * echelle;
+        // La place prise par un visuel sur le côté n'est jamais disponible pour le texte.
+        const marge = function (padding, reserve) {
+          const pris = parseFloat(style.getPropertyValue(reserve)) || 0;
+          return (pris + ((parseFloat(padding) || 0) - pris) * 0.5) * echelle;
+        };
+        const gauche = cadre.left + marge(style.paddingLeft, "--reserve-gauche");
+        const droite = cadre.right - marge(style.paddingRight, "--reserve-droite");
         return Array.prototype.some.call(node.querySelectorAll(FIT_ZONE), function (el) {
           const r = el.getBoundingClientRect();
           if (!r.width && !r.height) return false;
