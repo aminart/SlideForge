@@ -2,6 +2,7 @@ import DOMPurify from "dompurify";
 import React from "react";
 import { useLang } from "./i18n";
 import { GraphiqueComparaison, LAYOUTS_COMPARAISON, PasDeDonnees } from "./GraphiquesComparaison";
+import { GraphiqueDonnees, LAYOUTS_DONNEES } from "./GraphiquesDonnees";
 import { CLE_STAT, cleDonnee, proprietesChiffre } from "./explications";
 import { ajusterTexteSlide } from "./ajusterTexte";
 import { renderMermaidToSvg } from "./mermaidSvg";
@@ -24,7 +25,14 @@ export type SlideLayout =
   | "column_chart"
   | "versus"
   | "stacked_share"
-  | "comparison_table";
+  | "comparison_table"
+  | "kpi_grid"
+  | "dual_line"
+  | "waterfall"
+  | "funnel"
+  | "scatter_plot"
+  | "stacked_columns"
+  | "heatmap";
 
 export type SlideTheme = "dark" | "light";
 export type DeckStyle = "midnight" | "editorial" | "emerald" | "cyber" | "monochrome" | "corporate";
@@ -67,7 +75,8 @@ export interface ChartDataItem {
   value: number;
   display_value: string;
   highlight: boolean;
-  // Seconde série (column_chart) : la même catégorie à une autre date, pour un autre groupe…
+  // Seconde série (column_chart, dual_line, kpi_grid) : la même catégorie à une autre date, pour un autre groupe…
+  // Pour scatter_plot, la position verticale du point.
   compare_value?: number | null;
   compare_display_value?: string;
   /** Pourquoi ce chiffre : saisi dans le studio, ouvert au clic pendant la présentation. */
@@ -1291,6 +1300,22 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 onChange={(v) => update({ headline: v })}
               />
               <GraphiqueComparaison slide={slide} propsChiffre={propsChiffre} />
+            </>
+          )}
+
+          {/* ==================== 18 à 24. Slides de données ==================== */}
+          {(LAYOUTS_DONNEES as readonly SlideLayout[]).includes(slide.layout) && (
+            <>
+              {renderKicker()}
+              <AutoText
+                className="sf-headline"
+                ariaLabel={c.compareHeadlinePh}
+                value={slide.headline}
+                placeholder={c.compareHeadlinePh}
+                readOnly={!editable}
+                onChange={(v) => update({ headline: v })}
+              />
+              <GraphiqueDonnees slide={slide} propsChiffre={propsChiffre} />
             </>
           )}
 

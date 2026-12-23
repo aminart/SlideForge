@@ -28,6 +28,7 @@ from markitdown import MarkItDown
 from PIL import Image
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
+import graphiques
 import import_html
 import polices
 import qualite
@@ -188,6 +189,13 @@ SlideLayout = Literal[
     "versus",
     "stacked_share",
     "comparison_table",
+    "kpi_grid",
+    "dual_line",
+    "waterfall",
+    "funnel",
+    "scatter_plot",
+    "stacked_columns",
+    "heatmap",
 ]
 SlideTheme = Literal["dark", "light"]
 DeckStyle = Literal["midnight", "editorial", "emerald", "cyber", "monochrome", "corporate"]
@@ -276,6 +284,13 @@ LAYOUTS_ORDRE: tuple[SlideLayout, ...] = (
     "versus",
     "stacked_share",
     "comparison_table",
+    "kpi_grid",
+    "dual_line",
+    "waterfall",
+    "funnel",
+    "scatter_plot",
+    "stacked_columns",
+    "heatmap",
 )
 LAYOUTS_VALIDES = set(LAYOUTS_ORDRE)
 ACTES = ("situation", "tension", "resolution", "conclusion")
@@ -403,7 +418,7 @@ def _parser_nombre_souple(val: Any, defaut: float = 0.0) -> float:
     if isinstance(val, (int, float)) and not isinstance(val, bool):
         return float(val)
     if isinstance(val, str):
-        m = re.search(r"[-+]?\d+(?:[.,]\d+)?", val.replace("\u00a0", "").replace(" ", ""))
+        m = re.search(r"[-+]?\d+(?:[.,]\d+)?", re.sub(r"[\u00a0\u202f ]", "", val).replace("\u2212", "-"))
         if m:
             try:
                 return float(m.group(0).replace(",", "."))
@@ -425,7 +440,8 @@ class ChartDataItem(BaseModel):
     value: float
     display_value: str = ""
     highlight: bool = False
-    # Seconde série (column_chart) : la même catégorie mesurée une autre année, pour un autre groupe…
+    # Seconde série (column_chart, dual_line, kpi_grid) : la même catégorie mesurée une autre année, pour un autre
+    # groupe… Pour scatter_plot, la position verticale du point.
     compare_value: float | None = None
     compare_display_value: str = ""
     # Pourquoi ce chiffre : saisi dans le studio, ouvert au clic pendant la présentation.
@@ -486,12 +502,14 @@ def _texte_nombre(valeur: float) -> str:
     return f"{int(valeur)}" if float(valeur).is_integer() else f"{valeur:g}"
 
 
-TABLE_COLONNES_MAX = 5
+TABLE_COLONNES_MAX = 7  # une carte de chaleur a jusqu'à 6 colonnes de valeurs
 TABLE_LIGNES_MAX = 6
 
 
 class TableData(BaseModel):
-    """Tableau comparatif : `columns[0]` nomme les critères, les colonnes suivantes sont les options comparées."""
+    """Tableau comparatif : `columns[0]` nomme les critères, les colonnes suivantes sont les options comparées.
+
+    Sert aussi aux colonnes empilées et à la carte de chaleur : une ligne par colonne empilée ou par rangée."""
 
     columns: list[str] = Field(default_factory=list)
     rows: list[list[str]] = Field(default_factory=list)
@@ -620,7 +638,7 @@ class Slide(BaseModel):
     custom_svg: str | None = None
     image_prompt: str | None = None
     chart_data: list[ChartDataItem] = Field(default_factory=list)
-    # Noms des deux séries d'un column_chart (ex. « 2024 », « 2025 ») quand `compare_value` est renseigné.
+    # Noms des deux séries (ex. « 2025 », « 2024 ») quand `compare_value` est renseigné ; des deux axes pour scatter_plot.
     series_labels: list[str] = Field(default_factory=list)
     table_data: TableData | None = None
     target_percent: float | None = Field(default=None, ge=0.0, le=100.0)
@@ -1072,7 +1090,7 @@ RÈGLES STRICTES "ANTI-POWERPOINT" :
 5. Structure narrative :
    - Slide 1 : obligatoirement `hero_title` (titre d'ouverture mémorable).
    - Dernière slide : obligatoirement `takeaway` (message final ou appel à l'action).
-   - Utilise un large éventail parmi les 17 layouts autorisés :
+   - Utilise un large éventail parmi les 24 layouts autorisés :
      * `hero_title` : ouverture (`headline` = titre, `body_items` = 0 à 2 repères courts ex. contexte/sous-titre).
      * `big_stat` : chiffre clé monumental (`stat` = ex. "78 %", "3,4×", "-42 %" ; `headline` = sens du chiffre ; `body_items` = 0 à 1 courte source).
      * `contrast` : opposition avant/après ou problème/solution (`body_items` = EXACTEMENT 2 items au format "Label : idée courte", ex. "Avant : Processus manuel lent", "Après : Décision en temps réel").
@@ -1089,7 +1107,14 @@ RÈGLES STRICTES "ANTI-POWERPOINT" :
      * `versus` : face-à-face de deux chiffres (avant / après, nous / concurrent, objectif / réalisé) — `chart_data` OBLIGATOIRE avec EXACTEMENT 2 éléments, `highlight: true` sur celui qui compte ; `headline` = ce que l'écart signifie.
      * `stacked_share` : répartition d'un tout en une barre 100 % (budget par poste, parts de marché, répartition des effectifs) — `chart_data` OBLIGATOIRE avec 2 à 6 parts positives qui composent le même total ; c'est le bon choix plutôt qu'un camembert Mermaid.
      * `comparison_table` : tableau comparatif d'options sur plusieurs critères (offres, scénarios, fournisseurs) — `table_data` OBLIGATOIRE : `{"columns": ["Critère", "Option A", "Option B"], "rows": [["Coût", "12 k€", "18 k€"], ["Délai", "3 mois", "6 mois"]], "highlight_column": 1}` ; 2 à 4 options, 2 à 6 critères, cellules très courtes (1 à 4 mots, « oui » / « non » acceptés) ; `highlight_column` = index de l'option recommandée (ou null).
-     * `custom_visual` : schéma, matrice ou graphique SVG sur mesure — À UTILISER LORSQUE le document contient un concept spatial ou structurel qui ne correspond à aucun template prédéfini (matrice 2×2, entonnoir de conversion, pyramide, cycle bouclé, schéma d'architecture, diagramme de Venn). Écris alors dans `custom_svg` un code `<svg viewBox="0 0 800 450" xmlns="http://www.w3.org/2000/svg">...</svg>` complet, épuré et autonome, utilisant EXCLUSIVEMENT `var(--accent)`, `var(--muted)` et `currentColor` (avec opacités si besoin), une typographie sans-serif lisible et AUCUNE ressource externe (ni URL, ni image distante, ni script). Si une illustration ou photo générée serait plus pertinente qu'un schéma vectoriel, renseigne aussi `image_prompt` avec une description visuelle précise.
+     * `kpi_grid` : tableau de bord — À UTILISER quand le document donne 2 à 6 indicateurs différents à lire ensemble (CA, clients, délai, satisfaction…), même d'unités différentes. `chart_data` OBLIGATOIRE : un élément par indicateur, `label` très court, `display_value` avec son unité ; si le document donne une valeur de référence (année précédente, objectif), renseigne `compare_value` et `compare_display_value`, et `series_labels` = ["période actuelle", "nom de la référence"].
+     * `dual_line` : deux courbes comparées dans le temps (nous vs marché, réel vs prévu, 2024 vs 2025 mois par mois) — `chart_data` OBLIGATOIRE dans l'ordre chronologique, 3 à 8 périodes, avec `value` ET `compare_value` dans CHAQUE élément, dans la même unité ; `series_labels` = ["série value", "série compare_value"].
+     * `waterfall` : cascade qui explique le passage d'un total à un autre (du budget initial au budget final, du CA à la marge) — `chart_data` OBLIGATOIRE, 3 à 8 éléments dans l'ordre : le PREMIER est le total de départ, le DERNIER le total d'arrivée, et entre les deux chaque variation avec son signe (`value` = 12 ou -8). Départ + variations doit donner l'arrivée : si le document ne donne pas toutes les variations, choisis un autre layout.
+     * `funnel` : entonnoir d'étapes successives où la quantité diminue (visiteurs → essais → clients, candidatures → embauches) — `chart_data` OBLIGATOIRE, 3 à 6 étapes de la plus grande à la plus petite, dans la même unité.
+     * `scatter_plot` : nuage de points qui situe 3 à 10 éléments sur DEUX mesures (prix et satisfaction, effort et gain) — `chart_data` OBLIGATOIRE : `value` = mesure horizontale, `compare_value` = mesure verticale, avec leurs textes ; `series_labels` = ["nom de l'axe horizontal", "nom de l'axe vertical"] ; `highlight` sur l'élément dont tu parles.
+     * `stacked_columns` : colonnes empilées, pour une composition qui change selon la période ou la catégorie (CA par offre et par année) — `table_data` OBLIGATOIRE : `columns` = ["Période", "Partie A", "Partie B"…] (2 à 4 parties), une ligne par colonne empilée (2 à 6), uniquement des nombres positifs dans la même unité ; `highlight_column` = la partie à mettre en avant (ou null).
+     * `heatmap` : carte de chaleur, pour repérer les points forts et faibles dans une grille de chiffres (satisfaction par site et par mois, taux par équipe et par critère) — `table_data` OBLIGATOIRE : 2 à 6 lignes, 2 à 6 colonnes de valeurs, la même mesure partout.
+     * `custom_visual` : schéma, matrice ou graphique SVG sur mesure — À UTILISER LORSQUE le document contient un concept spatial ou structurel qui ne correspond à aucun template prédéfini (matrice 2×2, pyramide, cycle bouclé, schéma d'architecture, diagramme de Venn). Écris alors dans `custom_svg` un code `<svg viewBox="0 0 800 450" xmlns="http://www.w3.org/2000/svg">...</svg>` complet, épuré et autonome, utilisant EXCLUSIVEMENT `var(--accent)`, `var(--muted)` et `currentColor` (avec opacités si besoin), une typographie sans-serif lisible et AUCUNE ressource externe (ni URL, ni image distante, ni script). Si une illustration ou photo générée serait plus pertinente qu'un schéma vectoriel, renseigne aussi `image_prompt` avec une description visuelle précise.
 6. Visuels : SlideForge n'a pas de banque d'images, une photo n'apparaît que si l'orateur en ajoute une. Privilégie donc les visuels que tu produis toi-même (`diagram_code`, `custom_svg`, layouts chiffrés). Utilise `full_bleed_image` au plus une fois, pour un moment fort : sans photo, il s'affiche sur un fond aux couleurs du thème. Sans image ni schéma, `split_visual` devient une slide de texte seule.
    Graphiques et diagrammes vivants (`diagram_code`) :
    - Sur 1 à 2 slides `split_visual` où un processus, une architecture ou une répartition chiffrée vaut mieux qu'une photo, fournis un schéma Mermaid concis dans `diagram_code` (ex. `flowchart LR\n  A[Collecte] --> B[Analyse IA]\n  B --> C[Décision]` ou `sequenceDiagram\n  Client->>Equipe: Besoin\n  Equipe-->>Client: Prototype` ou `pie title Répartition\n  "Part A" : <valeur du document>\n  "Part B" : <valeur du document>`, seulement si le document donne ces parts). Garde les libellés très courts (2 à 4 mots par nœud, 3 à 5 nœuds max).
@@ -1098,9 +1123,9 @@ RÈGLES STRICTES "ANTI-POWERPOINT" :
 8. Exactitude des chiffres (non négociable) :
    - Chaque chiffre affiché (`stat`, `chart_data`, `target_percent`, textes) ou dit dans `speaker_notes` doit figurer dans le document source. N'invente, n'extrapole et n'arrondis jamais un chiffre au point d'en changer le sens.
    - Ne calcule pas de chiffre nouveau (total, écart, évolution en %, moyenne, multiplicateur « 3× ») : reprends ceux que le document écrit. Un graphique ne contient que des valeurs du document, sans point ajouté pour compléter une série.
-   - Si le document ne donne pas les données d'un graphique, n'utilise pas `scale_bars`, `column_chart`, `versus`, `stacked_share`, `sparkline_trend`, `donut_metric`, `comparison_table` ni `big_stat` pour ce propos : choisis un layout textuel.
+   - Si le document ne donne pas les données d'un graphique, n'utilise pas `scale_bars`, `column_chart`, `versus`, `stacked_share`, `sparkline_trend`, `donut_metric`, `comparison_table`, `kpi_grid`, `dual_line`, `waterfall`, `funnel`, `scatter_plot`, `stacked_columns`, `heatmap` ni `big_stat` pour ce propos : choisis un layout textuel.
    - Un graphique ne montre QUE des valeurs écrites dans le document : pas de valeur estimée, interpolée, complétée « pour l'exemple » ou calculée (pas de total, de moyenne ni d'écart que le document ne donne pas). Une valeur que le système ne retrouve pas dans le document est retirée du graphique.
-   - Choix du graphique : comparer des catégories → `scale_bars` (libellés longs) ou `column_chart` (libellés courts, ou deux séries) ; deux chiffres face à face → `versus` ; parts d'un tout → `stacked_share` ou `donut_metric` (une seule part) ; évolution dans le temps → `sparkline_trend` ; options sur plusieurs critères → `comparison_table`.
+   - Choix du graphique : comparer des catégories → `scale_bars` (libellés longs) ou `column_chart` (libellés courts, ou deux séries) ; deux chiffres face à face → `versus` ; parts d'un tout → `stacked_share` ou `donut_metric` (une seule part) ; évolution dans le temps → `sparkline_trend` ; options sur plusieurs critères → `comparison_table` ; plusieurs indicateurs clés → `kpi_grid` ; deux évolutions à comparer → `dual_line` ; passage d'un total à un autre → `waterfall` ; étapes qui se réduisent → `funnel` ; deux mesures par élément → `scatter_plot` ; composition qui évolue → `stacked_columns` ; grille de chiffres → `heatmap`.
    - Pas de chiffre ne veut pas dire pas de risque : n'invente ni citation, ni auteur, ni nom de personne, d'entreprise, de produit ou de lieu. Une slide `quote` reprend une phrase réellement présente dans le document (raccourcie au besoin, jamais réécrite) et son auteur tel qu'il y est nommé ; sinon, choisis un autre layout.
    - Pour chaque slide principale (sauf l'ouverture), recopie dans `source_excerpt` le passage du document qui la justifie, MOT POUR MOT et dans la langue du document (40 mots au plus, sans le reformuler ni le traduire). Pour une citation traduite, c'est la phrase originale.
 9. Plan narratif :
@@ -1113,7 +1138,7 @@ Réponds UNIQUEMENT avec un objet JSON valide (sans texte avant ni après, sans 
   "subtitle": "Sous-titre court (optionnel)",
   "slides": [
     {
-      "layout": "hero_title | big_stat | contrast | three_pillars | split_visual | full_bleed_image | timeline | quote | takeaway | scale_bars | donut_metric | sparkline_trend | custom_visual | column_chart | versus | stacked_share | comparison_table",
+      "layout": "hero_title | big_stat | contrast | three_pillars | split_visual | full_bleed_image | timeline | quote | takeaway | scale_bars | donut_metric | sparkline_trend | custom_visual | column_chart | versus | stacked_share | comparison_table | kpi_grid | dual_line | waterfall | funnel | scatter_plot | stacked_columns | heatmap",
       "theme": "dark | light",
       "act": "situation | tension | resolution | conclusion",
       "kicker": "Repère court",
@@ -1125,8 +1150,8 @@ Réponds UNIQUEMENT avec un objet JSON valide (sans texte avant ni après, sans 
         {"label": "2023", "value": 42, "display_value": "42 k€", "highlight": false},
         {"label": "2024", "value": 78, "display_value": "78 k€", "highlight": true}
       ],
-      "series_labels": ["Série de value", "Série de compare_value (column_chart à deux séries seulement)"],
-      "table_data": "Objet {columns, rows, highlight_column} pour comparison_table, sinon null",
+      "series_labels": ["Série de value", "Série de compare_value (ou noms des axes X et Y d'un scatter_plot)"],
+      "table_data": "Objet {columns, rows, highlight_column} pour comparison_table, stacked_columns et heatmap, sinon null",
       "image_query": "Description visuelle précise pour split_visual/full_bleed_image, sinon null",
       "diagram_code": "Code Mermaid concis (flowchart LR / sequenceDiagram / pie) pour split_visual si pertinent, sinon null",
       "custom_svg": "Code SVG autonome <svg viewBox='0 0 800 450'>...</svg> utilisant uniquement var(--accent), var(--muted), currentColor (pour custom_visual), sinon null",
@@ -1149,7 +1174,7 @@ PROMPT_PLAN_NARRATIF = """Tu es SlideForge, scénariste de présentations orales
    - `headline` : une AFFIRMATION complète de 3 à 9 mots (sujet + verbe) qui dit ce qu'il faut retenir, jamais un intitulé de sujet. Lus à la suite, les titres doivent raconter toute l'histoire à eux seuls.
    - `purpose` : le rôle de la slide dans l'histoire, en quelques mots.
    - `evidence` : les faits et chiffres EXACTS du document qui prouvent l'affirmation, recopiés tels quels (ou une chaîne vide s'il n'y en a pas). N'invente aucun chiffre.
-   - `layout` : le layout le plus parlant parmi hero_title, big_stat, contrast, three_pillars, split_visual, full_bleed_image, timeline, quote, takeaway, scale_bars, column_chart, versus, stacked_share, comparison_table, donut_metric, sparkline_trend, custom_visual (les layouts chiffrés et le tableau comparatif seulement si `evidence` contient toutes leurs données). Dès que le document compare des chiffres, des options ou des périodes, montre-le avec un graphique plutôt qu'en texte.
+   - `layout` : le layout le plus parlant parmi hero_title, big_stat, contrast, three_pillars, split_visual, full_bleed_image, timeline, quote, takeaway, scale_bars, column_chart, versus, stacked_share, comparison_table, donut_metric, sparkline_trend, kpi_grid, dual_line, waterfall, funnel, scatter_plot, stacked_columns, heatmap, custom_visual (les layouts chiffrés et le tableau comparatif seulement si `evidence` contient toutes leurs données). Dès que le document compare des chiffres, des options ou des périodes, montre-le avec un graphique plutôt qu'en texte.
    La première slide ouvre (hero_title), la dernière conclut sur l'action attendue (takeaway).
 
 Réponds UNIQUEMENT avec un objet JSON valide :
@@ -1168,7 +1193,7 @@ Pour chaque slide principale, vérifie :
 1. UNE seule idée par slide.
 2. Le `headline` est une affirmation (sujet + verbe) qui dit ce qu'il faut retenir, pas un intitulé de sujet (sauf ouverture `hero_title` et citation `quote`), en 9 mots au plus.
 3. Lus à la suite, les titres racontent l'histoire et servent le message central.
-4. Le layout et le visuel servent le propos (un chiffre fort → big_stat, une comparaison chiffrée → scale_bars ou column_chart, deux chiffres face à face → versus, une répartition → stacked_share, une évolution → sparkline_trend, des options sur plusieurs critères → comparison_table, une opposition → contrast…), et le format du layout est respecté.
+4. Le layout et le visuel servent le propos (un chiffre fort → big_stat, une comparaison chiffrée → scale_bars ou column_chart, deux chiffres face à face → versus, une répartition → stacked_share, une évolution → sparkline_trend, des options sur plusieurs critères → comparison_table, plusieurs indicateurs → kpi_grid, deux évolutions → dual_line, le passage d'un total à un autre → waterfall, des étapes qui se réduisent → funnel, deux mesures par élément → scatter_plot, une composition qui évolue → stacked_columns, une grille de chiffres → heatmap, une opposition → contrast…), et le format du layout est respecté.
 5. 20 mots visibles au plus (kicker + headline + body_items + stat) ; le reste va dans `speaker_notes`.
 6. Aucun chiffre absent des faits du document, y compris dans `chart_data`, `compare_value` et `table_data`, ni chiffre calculé (total, écart, %, « 3× ») ou point ajouté pour compléter une série : corrige-le avec le chiffre exact, ou retire-le et change de layout. Quand le document compare des valeurs présentées en texte, propose le graphique qui convient.
 7. Les `speaker_notes` sont naturelles, prêtes à être dites, et alignées avec la slide.
@@ -1220,11 +1245,19 @@ def _extraire_json(texte: str) -> dict[str, Any]:
 
 LAYOUTS_DONNEES: frozenset[str] = frozenset(
     {"big_stat", "scale_bars", "sparkline_trend", "donut_metric", "column_chart", "versus", "stacked_share", "comparison_table"}
-)
+) | frozenset(graphiques.LAYOUTS)
 # Layouts dont les valeurs (chart_data, table_data) sont retirées si elles ne figurent pas dans le document.
 LAYOUTS_GRAPHIQUES: frozenset[str] = frozenset(
     {"scale_bars", "sparkline_trend", "column_chart", "versus", "stacked_share", "comparison_table"}
-)
+) | frozenset(graphiques.LAYOUTS)
+# Autre graphique qui montre les mêmes données quand celui choisi ne peut plus les dessiner.
+LAYOUTS_VOISINS: dict[str, SlideLayout] = {
+    "dual_line": "sparkline_trend",
+    "waterfall": "kpi_grid",
+    "funnel": "scale_bars",
+    "stacked_columns": "comparison_table",
+    "heatmap": "comparison_table",
+}
 
 
 def _layout_compatible(layout: SlideLayout, slide: Slide) -> bool:
@@ -1235,7 +1268,11 @@ def _layout_compatible(layout: SlideLayout, slide: Slide) -> bool:
 
 
 def _layout_de_repli(slide: Slide) -> SlideLayout:
-    """Layout textuel qui accueille le contenu existant quand les données d'un graphique manquent."""
+    """Layout qui accueille le contenu existant quand les données d'un graphique manquent : un graphique voisin si les
+    données restantes le permettent, sinon du texte."""
+    voisin = LAYOUTS_VOISINS.get(slide.layout)
+    if voisin and _layout_compatible(voisin, slide):
+        return voisin
     if slide.layout == "donut_metric" and slide.stat:
         return "big_stat"
     for candidat in ("three_pillars", "contrast", "timeline"):
@@ -1289,11 +1326,18 @@ def _ecarter_valeurs_slide(slide: Slide, source: set[float]) -> tuple[Slide, lis
 
     gardes: list[ChartDataItem] = []
     for item in slide.chart_data:
-        if not noter(qualite.valeur_hors_document(item.value, item.display_value, source)):
-            gardes.append(item)
+        if noter(qualite.valeur_hors_document(item.value, item.display_value, source)):
+            continue
+        # Indicateurs et points sont indépendants : une référence inventée ne retire que la sienne.
+        if slide.layout in {"kpi_grid", "scatter_plot"} and item.compare_value is not None:
+            if noter(qualite.valeur_hors_document(item.compare_value, item.compare_display_value, source)):
+                if slide.layout == "scatter_plot":
+                    continue
+                item = item.model_copy(update={"compare_value": None, "compare_display_value": ""})
+        gardes.append(item)
     series = list(slide.series_labels)
     # Une seconde série incomplète fausserait la comparaison : un seul manque la retire en entier.
-    if any(it.compare_value is not None for it in gardes):
+    if slide.layout not in {"kpi_grid", "scatter_plot"} and any(it.compare_value is not None for it in gardes):
         manques = [
             qualite.valeur_hors_document(it.compare_value, it.compare_display_value, source)
             for it in gardes
@@ -1322,8 +1366,11 @@ def _ecarter_valeurs_slide(slide: Slide, source: set[float]) -> tuple[Slide, lis
         return slide, []
     if gardes == slide.chart_data and series == list(slide.series_labels) and table == slide.table_data:
         return slide, retirees
+    nb_valeurs = len(slide.chart_data)
     slide = slide.model_copy(update={"chart_data": gardes, "series_labels": series, "table_data": table})
-    if not _layout_compatible(slide.layout, slide):
+    # Une cascade à laquelle il manque une variation, ou un de ses totaux, ne raconterait plus la même histoire.
+    cascade_trouee = slide.layout == "waterfall" and len(gardes) < nb_valeurs
+    if cascade_trouee or not _layout_compatible(slide.layout, slide):
         slide = slide.model_copy(update={"layout": _layout_de_repli(slide)})
     return slide, retirees
 
@@ -1464,6 +1511,10 @@ RÈGLES :
   * `column_chart` : `chart_data` ; pour deux séries, `compare_value` / `compare_display_value` dans chaque élément et `series_labels` (2 noms).
   * `versus` : `chart_data` avec exactement 2 éléments.
   * `comparison_table` : `table_data` (`{"columns": [...], "rows": [[...]], "highlight_column": 1}`).
+  * `kpi_grid` / `funnel` : `chart_data` (2 à 6 éléments ; `compare_value` facultatif pour `kpi_grid`).
+  * `dual_line` / `scatter_plot` : `chart_data` avec `value` et `compare_value` dans chaque élément, et `series_labels` (2 séries, ou axes horizontal et vertical).
+  * `waterfall` : `chart_data` : total de départ, variations signées, total d'arrivée.
+  * `stacked_columns` / `heatmap` : `table_data` avec des nombres dans toutes les cellules.
   * `donut_metric` : garde ou mets à jour `target_percent` (0-100) et `stat`.
   * `custom_visual` : garde ou mets à jour `custom_svg` (`<svg viewBox="0 0 800 450">...</svg>` utilisant uniquement `var(--accent)`, `var(--muted)`, `currentColor`, sans ressource externe) et/ou `image_prompt`.
 - N'invente aucun chiffre : garde ceux de la slide ou ceux des faits du document s'ils sont fournis. N'invente pas non plus de citation, d'auteur ni de nom propre.
@@ -2463,6 +2514,7 @@ def _preparer_slides_rendu(demande: RenderRequest) -> tuple[list[dict[str, Any]]
             donnees["cumulative_label"] = "Annexe Q&A"
         _enrichir_graphique_slide(donnees)
         _geometrie_comparaisons(donnees)
+        donnees["graphique"] = graphiques.geometrie(donnees)
         slides_preparees.append(donnees)
     return slides_preparees, nb_principales, total_secondes_principales
 

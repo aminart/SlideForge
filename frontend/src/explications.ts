@@ -23,6 +23,11 @@ const NB_AFFICHES: Partial<Record<Slide["layout"], number>> = {
   column_chart: 8,
   versus: 2,
   stacked_share: 6,
+  kpi_grid: 6,
+  dual_line: 8,
+  waterfall: Infinity,
+  funnel: 6,
+  scatter_plot: 10,
 };
 
 /** Les chiffres affichés par la slide qu'on peut expliquer, dans l'ordre de lecture. */
@@ -31,7 +36,7 @@ export const chiffresDeLaSlide = (slide: Slide, libelleStat: string): ChiffreExp
     const valeur = slide.stat || (slide.layout === "donut_metric" && slide.target_percent != null ? `${Math.round(slide.target_percent)} %` : "");
     return valeur ? [{ cle: CLE_STAT, libelle: libelleStat, valeur, texte: slide.stat_explanation ?? "" }] : [];
   }
-  if (slide.layout === "comparison_table") {
+  if (slide.layout === "comparison_table" || slide.layout === "stacked_columns" || slide.layout === "heatmap") {
     const { columns = [], rows = [], explanations = [] } = slide.table_data ?? {};
     return rows.flatMap((ligne, i) =>
       columns.slice(1).flatMap((colonne, k) => {
@@ -43,10 +48,15 @@ export const chiffresDeLaSlide = (slide: Slide, libelleStat: string): ChiffreExp
     );
   }
   const items = (slide.chart_data ?? []).slice(0, NB_AFFICHES[slide.layout] ?? 0);
-  const double = slide.layout === "column_chart" && items.every((it) => it.compare_value != null);
+  const double = (slide.layout === "column_chart" || slide.layout === "dual_line") && items.every((it) => it.compare_value != null);
   return items.flatMap((it, i) => {
     if (slide.layout === "stacked_share" && it.value <= 0) return [];
     const valeur = it.display_value || String(it.value);
+    if (slide.layout === "scatter_plot") {
+      if (it.compare_value == null) return [];
+      const mesures = `${valeur} · ${it.compare_display_value || it.compare_value}`;
+      return [{ cle: cleDonnee(i), libelle: it.label, valeur: mesures, texte: it.explanation ?? "" }];
+    }
     const reference = double ? `${it.compare_display_value || it.compare_value} → ` : "";
     return [{ cle: cleDonnee(i), libelle: it.label, valeur: reference + valeur, texte: it.explanation ?? "" }];
   });

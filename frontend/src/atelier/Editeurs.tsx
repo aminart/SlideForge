@@ -1,4 +1,5 @@
 import React from "react";
+import { ecartCascade } from "../GraphiquesDonnees";
 import { MODELES_SVG_CUSTOM, MODELES_MERMAID, CHIP_BTN_CLASS } from "../outils";
 import { type ChartDataItem, type Slide, type TableData } from "../SlideCanvas";
 import { useLang } from "../i18n";
@@ -101,9 +102,21 @@ export const EditeurChartData: React.FC<{
   const { t } = useLang();
   const items: ChartDataItem[] = slide.chart_data ?? [];
   const pct = Math.max(0, Math.min(100, slide.target_percent ?? 0));
-  const maxItems = slide.layout === "versus" ? 2 : slide.layout === "stacked_share" ? 6 : 8;
-  const avecSeries = slide.layout === "column_chart";
-  const deuxSeries = avecSeries && items.length > 0 && items.every((it) => it.compare_value != null);
+  const maxItems = { versus: 2, stacked_share: 6, kpi_grid: 6, funnel: 6, scatter_plot: 10 }[slide.layout as string] ?? 8;
+  // Deux valeurs par donnée : au choix pour les colonnes et le tableau de bord, toujours pour les deux autres.
+  const seriesAuChoix = slide.layout === "column_chart" || slide.layout === "kpi_grid";
+  const avecSeries = seriesAuChoix || slide.layout === "dual_line" || slide.layout === "scatter_plot";
+  const deuxSeries =
+    slide.layout === "column_chart"
+      ? items.length > 0 && items.every((it) => it.compare_value != null)
+      : slide.layout === "kpi_grid"
+        ? items.some((it) => it.compare_value != null)
+        : avecSeries;
+  const nuage = slide.layout === "scatter_plot";
+  const principalPh = nuage ? t.editors.axisXPh : t.editors.seriesMainPh;
+  const referencePh = nuage ? t.editors.axisYPh : t.editors.seriesComparePh;
+  const aide = t.editors.dataHints[slide.layout as keyof typeof t.editors.dataHints];
+  const cascadeFausse = slide.layout === "waterfall" && ecartCascade(items) !== 0;
   const series = slide.series_labels ?? [];
 
   const majItem = (idx: number, patch: Partial<ChartDataItem>) => {
@@ -113,11 +126,11 @@ export const EditeurChartData: React.FC<{
       if (patch.value !== undefined && (it.display_value === String(it.value) || !it.display_value)) {
         merged.display_value = String(patch.value);
       }
-      if (
-        patch.compare_value != null &&
-        (it.compare_display_value === String(it.compare_value) || !it.compare_display_value)
-      ) {
-        merged.compare_display_value = String(patch.compare_value);
+      if (patch.compare_value != null) {
+        // Pas de champ « affiché » pour cette valeur : son texte suit, unité gardée (« 91 % » → « 85 % »).
+        const [, nombre = "", unite = ""] = /^([-+]?\d+(?:[.,]\d+)?)(\D*)$/.exec(it.compare_display_value ?? "") ?? [];
+        const memeEchelle = nombre !== "" && Number(nombre.replace(",", ".")) === it.compare_value;
+        merged.compare_display_value = String(patch.compare_value) + (memeEchelle ? unite : "");
       }
       return merged;
     });
@@ -151,11 +164,11 @@ export const EditeurChartData: React.FC<{
       chart_data: [
         ...items,
         {
-          label: slide.layout === "sparkline_trend" ? `Q${num}` : t.editors.defaultItemLabel(num),
+          label: slide.layout === "sparkline_trend" || slide.layout === "dual_line" ? `Q${num}` : t.editors.defaultItemLabel(num),
           value: 0,
           display_value: "",
           highlight: false,
-          ...(deuxSeries ? { compare_value: 0, compare_display_value: "" } : {}),
+          ...(deuxSeries ? { compare_value: slide.layout === "column_chart" ? 0 : null, compare_display_value: "" } : {}),
         },
       ],
     });
@@ -172,6 +185,11 @@ export const EditeurChartData: React.FC<{
               column_chart: t.editors.columnsTitle,
               versus: t.editors.versusTitle,
               stacked_share: t.editors.shareTitle,
+              kpi_grid: t.layouts.kpi_grid,
+              dual_line: t.layouts.dual_line,
+              waterfall: t.layouts.waterfall,
+              funnel: t.layouts.funnel,
+              scatter_plot: t.layouts.scatter_plot,
             }[slide.layout as string] ?? t.editors.sparkTitle
           }
         </span>
@@ -189,36 +207,45 @@ export const EditeurChartData: React.FC<{
         </div>
       </div>
 
-      <p className="text-xs text-ink-muted">{t.editors.dataSourceHint}</p>
+      <p className="text-xs text-ink-muted">
+        {t.editors.dataSourceHint} {aide}
+      </p>
+      {cascadeFausse && (
+        <p role="status" className="text-xs font-semibold text-danger-text">
+          {t.editors.waterfallMismatch}
+        </p>
+      )}
 
       {avecSeries && (
         <div className="flex flex-col gap-2">
-          <label className="flex items-center gap-2 text-xs font-medium text-ink">
-            <input
-              type="checkbox"
-              className="accent-primary"
-              checked={deuxSeries}
-              onChange={(e) => basculerSeries(e.target.checked)}
-            />
-            {t.editors.secondSeries}
-          </label>
+          {seriesAuChoix && (
+            <label className="flex items-center gap-2 text-xs font-medium text-ink">
+              <input
+                type="checkbox"
+                className="accent-primary"
+                checked={deuxSeries}
+                onChange={(e) => basculerSeries(e.target.checked)}
+              />
+              {slide.layout === "kpi_grid" ? t.editors.kpiReference : t.editors.secondSeries}
+            </label>
+          )}
           {deuxSeries && (
             <div className="grid gap-2 sm:grid-cols-2">
               <input
                 type="text"
-                aria-label={t.editors.seriesComparePh}
+                aria-label={referencePh}
                 className="nn-input py-1.5 text-xs"
                 value={series[1] ?? ""}
                 onChange={(e) => majSerie(1, e.target.value)}
-                placeholder={t.editors.seriesComparePh}
+                placeholder={referencePh}
               />
               <input
                 type="text"
-                aria-label={t.editors.seriesMainPh}
+                aria-label={principalPh}
                 className="nn-input py-1.5 text-xs"
                 value={series[0] ?? ""}
                 onChange={(e) => majSerie(0, e.target.value)}
-                placeholder={t.editors.seriesMainPh}
+                placeholder={principalPh}
               />
             </div>
           )}
@@ -277,9 +304,16 @@ export const EditeurChartData: React.FC<{
                   step="any"
                   aria-label={t.editors.compareAria(idx + 1)}
                   className="nn-input col-span-2 py-1.5 font-mono text-xs"
-                  value={it.compare_value ?? 0}
-                  onChange={(e) => majItem(idx, { compare_value: Number(e.target.value) || 0 })}
-                  placeholder={t.editors.comparePh}
+                  value={it.compare_value ?? (slide.layout === "column_chart" ? 0 : "")}
+                  onChange={(e) =>
+                    majItem(
+                      idx,
+                      e.target.value === "" && slide.layout !== "column_chart"
+                        ? { compare_value: null, compare_display_value: "" }
+                        : { compare_value: Number(e.target.value) || 0 },
+                    )
+                  }
+                  placeholder={nuage ? "Y" : t.editors.comparePh}
                 />
               )}
               <input
@@ -330,7 +364,8 @@ export const EditeurChartData: React.FC<{
 
 /* ==================== Éditeur du tableau comparatif (comparison_table) ==================== */
 
-const TABLE_COLONNES_MAX = 5;
+// La première colonne nomme les lignes.
+const TABLE_COLONNES_MAX = { comparison_table: 5, stacked_columns: 5, heatmap: 7 };
 const TABLE_LIGNES_MAX = 6;
 
 export const EditeurTableau: React.FC<{
@@ -339,8 +374,12 @@ export const EditeurTableau: React.FC<{
   onClose?: () => void;
 }> = ({ slide, onChange, onClose }) => {
   const { t } = useLang();
+  const genre = slide.layout === "stacked_columns" || slide.layout === "heatmap" ? slide.layout : "comparison_table";
+  const chiffree = genre !== "comparison_table";
+  const lignePh = chiffree ? t.editors.rowPh : t.editors.criterionPh;
+  const colonnePh = (n: number) => (chiffree ? t.editors.columnPh(n) : t.editors.optionPh(n));
   const table: TableData = slide.table_data ?? { columns: [], rows: [], highlight_column: null };
-  const colonnes = table.columns.length >= 3 ? table.columns : [t.editors.criterionPh, "", ""];
+  const colonnes = table.columns.length >= 3 ? table.columns : [chiffree ? "" : t.editors.criterionPh, "", ""];
   const largeur = colonnes.length;
   const lignes = (table.rows.length ? table.rows : [[""], [""]]).map((l) =>
     [...l, ...Array(largeur).fill("")].slice(0, largeur),
@@ -381,16 +420,16 @@ export const EditeurTableau: React.FC<{
   return (
     <div onClick={(e) => e.stopPropagation()} className="flex flex-col gap-3 rounded-md border border-line bg-surface-2 p-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-bold text-accent">{t.editors.tableTitle}</span>
+        <span className="text-xs font-bold text-accent">{t.layouts[genre]}</span>
         <div className="flex items-center gap-2">
-          {largeur < TABLE_COLONNES_MAX && (
+          {largeur < TABLE_COLONNES_MAX[genre] && (
             <button type="button" className="nn-btn nn-btn-soft min-h-[36px] px-3 text-xs" onClick={ajouterColonne}>
-              {t.editors.addColumn}
+              {chiffree ? t.editors.addTableColumn : t.editors.addColumn}
             </button>
           )}
           {lignes.length < TABLE_LIGNES_MAX && (
             <button type="button" className="nn-btn nn-btn-soft min-h-[36px] px-3 text-xs" onClick={ajouterLigne}>
-              {t.editors.addRow}
+              {chiffree ? t.editors.addTableRow : t.editors.addRow}
             </button>
           )}
           {onClose && (
@@ -401,7 +440,7 @@ export const EditeurTableau: React.FC<{
         </div>
       </div>
       <p className="text-xs text-ink-muted">
-        {t.editors.dataSourceHint} {t.editors.tableYesNoHint}
+        {t.editors.dataSourceHint} {chiffree ? t.editors.dataHints[genre] : t.editors.tableYesNoHint}
       </p>
       <div className="overflow-x-auto">
         <table className="w-full border-separate border-spacing-1 text-xs">
@@ -412,24 +451,26 @@ export const EditeurTableau: React.FC<{
                   <div className="flex items-center gap-1">
                     <input
                       type="text"
-                      aria-label={j === 0 ? t.editors.criterionPh : t.editors.optionPh(j)}
+                      aria-label={j === 0 ? lignePh : colonnePh(j)}
                       className="nn-input min-w-[6rem] py-1.5 text-xs font-semibold"
                       value={col}
                       onChange={(e) => majColonne(j, e.target.value)}
-                      placeholder={j === 0 ? t.editors.criterionPh : t.editors.optionPh(j)}
+                      placeholder={j === 0 ? lignePh : colonnePh(j)}
                     />
                     {j > 0 && (
                       <>
+                        {genre !== "heatmap" && (
                         <button
                           type="button"
                           onClick={() => ecrire({ highlight_column: forte === j ? null : j })}
                           title={t.editors.highlightColumnTitle}
-                          aria-label={t.editors.highlightAria(col || t.editors.optionPh(j))}
+                          aria-label={t.editors.highlightAria(col || colonnePh(j))}
                           aria-pressed={forte === j}
                           className={`nn-btn min-h-[32px] px-2 text-xs ${forte === j ? "nn-btn-primary" : "nn-btn-secondary"}`}
                         >
                           ★
                         </button>
+                        )}
                         <button
                           type="button"
                           className="nn-icon-btn text-danger-text"
@@ -454,11 +495,11 @@ export const EditeurTableau: React.FC<{
                   <td key={j}>
                     <input
                       type="text"
-                      aria-label={j === 0 ? `${t.editors.criterionPh} ${i + 1}` : t.editors.cellAria(i + 1, j)}
+                      aria-label={j === 0 ? `${lignePh} ${i + 1}` : t.editors.cellAria(i + 1, j)}
                       className={`nn-input min-w-[6rem] py-1.5 text-xs ${j === 0 ? "font-semibold" : ""}`}
                       value={cellule}
                       onChange={(e) => majCellule(i, j, e.target.value)}
-                      placeholder={j === 0 ? t.editors.criterionPh : t.editors.cellPh}
+                      placeholder={j === 0 ? lignePh : t.editors.cellPh}
                     />
                   </td>
                 ))}

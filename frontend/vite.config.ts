@@ -6,6 +6,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    // La feuille de style des slides de données est partagée avec backend/templates.
+    fs: { allow: [".."] },
     proxy: { "/api": "http://127.0.0.1:8110", "/health": "http://127.0.0.1:8110" },
   },
 });

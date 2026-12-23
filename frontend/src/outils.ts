@@ -68,7 +68,17 @@ export const LAYOUTS_CHART: SlideLayout[] = [
   "versus",
   "stacked_share",
   "comparison_table",
+  "kpi_grid",
+  "dual_line",
+  "waterfall",
+  "funnel",
+  "scatter_plot",
+  "stacked_columns",
+  "heatmap",
 ];
+
+/** Mises en page dont les données se saisissent dans un tableau (table_data). */
+export const LAYOUTS_TABLEAU: SlideLayout[] = ["comparison_table", "stacked_columns", "heatmap"];
 
 export const AUDIENCES: { value: AudiencePreset; label: string; detail: string }[] = [
   { value: "direction", label: "Direction", detail: "Très synthétique, ROI & décisions" },
