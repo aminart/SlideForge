@@ -510,6 +510,8 @@
       .spark-panel,
       .columns-panel,
       .versus-card,
+      .gd-panneau,
+      .gd-carte,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -526,6 +528,8 @@
       .spark-panel,
       .columns-panel,
       .versus-card,
+      .gd-panneau,
+      .gd-carte,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -533,7 +537,7 @@
       box-shadow: none;
       background: var(--s-surface-strong);
     }
-    [data-card-style="flat"] :is(.contrast-card.is-after, .scale-bar-row.is-highlight, .versus-card.is-highlight) {
+    [data-card-style="flat"] :is(.contrast-card.is-after, .scale-bar-row.is-highlight, .versus-card.is-highlight, .gd-carte.is-highlight) {
       background: var(--s-accent-soft);
       border-color: transparent;
       box-shadow: none;
@@ -548,6 +552,8 @@
       .spark-panel,
       .columns-panel,
       .versus-card,
+      .gd-panneau,
+      .gd-carte,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -555,7 +561,7 @@
       box-shadow: none;
       background: var(--s-surface);
     }
-    [data-card-style="border"] :is(.contrast-card.is-after, .scale-bar-row.is-highlight, .versus-card.is-highlight) {
+    [data-card-style="border"] :is(.contrast-card.is-after, .scale-bar-row.is-highlight, .versus-card.is-highlight, .gd-carte.is-highlight) {
       border-color: var(--s-accent);
       box-shadow: none;
     }
@@ -569,6 +575,8 @@
       .spark-panel,
       .columns-panel,
       .versus-card,
+      .gd-panneau,
+      .gd-carte,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -585,6 +593,8 @@
       .spark-panel,
       .columns-panel,
       .versus-card,
+      .gd-panneau,
+      .gd-carte,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -600,6 +610,8 @@
       .spark-panel,
       .columns-panel,
       .versus-card,
+      .gd-panneau,
+      .gd-carte,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -607,7 +619,7 @@
       box-shadow: 7px 7px 0 0 var(--s-accent);
       background: var(--s-surface);
     }
-    [data-card-style="brutalist"] :is(.contrast-card.is-after, .scale-bar-row.is-highlight, .versus-card.is-highlight) {
+    [data-card-style="brutalist"] :is(.contrast-card.is-after, .scale-bar-row.is-highlight, .versus-card.is-highlight, .gd-carte.is-highlight) {
       border-color: var(--s-accent);
       box-shadow: 7px 7px 0 0 var(--s-ink);
     }
@@ -1651,6 +1663,9 @@
       .progress-track, .hud, .presenter-overlay, .overview-overlay, .blackout-overlay, .lightbox-overlay, .help-overlay, .draw-canvas, .laser-dot, .mode-badge, .visual-zoom-hint, .explication { display: none !important; }
       [data-explication], [data-explication] * { text-decoration: none !important; outline: none !important; }
     }
+
+    /* ==================== Slides de données (feuille partagée avec le studio) ==================== */
+    {% include "graphiques_donnees.css" %}
   </style>
 </head>
 <body
@@ -2011,6 +2026,9 @@
               </table>
             </div>
             {% endif %}
+
+          {% elif slide.layout in ["kpi_grid", "dual_line", "waterfall", "funnel", "scatter_plot", "stacked_columns", "heatmap"] %}
+            {% include "graphiques_donnees.html" %}
 
           {% elif slide.layout == "custom_visual" %}
             {% if slide.kicker %}<div class="kicker" data-morph-role="kicker">{{ slide.kicker }}</div>{% endif %}
@@ -2908,7 +2926,7 @@
         const x = borner((c.gauche + c.droite - l) / 2, maxX), y = borner((c.haut + c.bas - h) / 2, maxY);
         const cotes = [[c.droite + ecart, y], [c.gauche - ecart - l, y]];
         const dessusDessous = [[x, c.bas + ecart], [x, c.haut - ecart - h]];
-        const enColonne = cible.classList.contains("column-group");
+        const enColonne = cible.matches(".column-group, .gd-marche, .gd-releve, .gd-segment");
         const places = enColonne ? cotes.concat(dessusDessous) : dessusDessous.concat(cotes);
         const place = places.find(function (p) {
           return p[0] >= marge && p[0] <= maxX && p[1] >= marge && p[1] <= maxY;
@@ -3189,14 +3207,14 @@
       const FIT_TITRES = ".headline, .quote-body, .stat-figure";
       const FIT_TEXTES = ".kicker, .hero-meta-item, .stat-note, .contrast-label, .contrast-text, .pillar-title, .pillar-desc, " +
         ".timeline-label, .timeline-text, .split-list li, .takeaway-pill, .bleed-caption, .quote-author, .donut-points li, .scale-bar-label, " +
-        ".column-label, .versus-label, .versus-value, .share-label, .compare-table th, .compare-table td";
+        ".column-label, .versus-label, .versus-value, .share-label, .compare-table th, .compare-table td, .gd-texte, .gd-kpi-valeur, .gd-legende";
       // Titres : seul un mot trop large compte (les jambages dépassent toujours un peu en hauteur).
       const FIT_LIGNES = ".headline, .quote-body, .stat-figure";
       const FIT_BOITES = ".interactive-card, .split-copy, .donut-copy";
 
       // Zone sûre : le texte peut mordre sur la moitié des marges de la slide, jamais au-delà.
       const FIT_ZONE = FIT_TITRES + ", " + FIT_TEXTES + ", .split-list, .donut-points, .scale-bar-row, .timeline-card, " +
-        ".pillar-card, .contrast-card, .takeaway-pills, .spark-panel, .diagram-stage, .custom-svg-wrap";
+        ".pillar-card, .contrast-card, .takeaway-pills, .spark-panel, .diagram-stage, .custom-svg-wrap, .gd";
 
       function horsZoneSure(node) {
         const cadre = node.getBoundingClientRect();

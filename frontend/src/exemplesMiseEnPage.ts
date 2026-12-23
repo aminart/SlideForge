@@ -3,23 +3,25 @@ import { type Slide, type SlideLayout, type SlideTheme } from "./SlideCanvas";
 import { MODELES_SVG_CUSTOM } from "./outils";
 
 /** Les mises en page, rangées par usage, telles que le choix en vignettes les présente. */
-export const FAMILLES_LAYOUTS: { id: "message" | "structure" | "visuel" | "chiffres"; layouts: SlideLayout[] }[] = [
+export const FAMILLES_LAYOUTS: { id: "message" | "structure" | "visuel" | "comparer" | "evolution"; layouts: SlideLayout[] }[] = [
   { id: "message", layouts: ["hero_title", "big_stat", "quote", "takeaway"] },
   { id: "structure", layouts: ["three_pillars", "contrast", "timeline"] },
   { id: "visuel", layouts: ["split_visual", "full_bleed_image", "custom_visual"] },
   {
-    id: "chiffres",
-    layouts: [
-      "column_chart",
-      "scale_bars",
-      "sparkline_trend",
-      "stacked_share",
-      "donut_metric",
-      "versus",
-      "comparison_table",
-    ],
+    id: "comparer",
+    layouts: ["kpi_grid", "column_chart", "scale_bars", "versus", "comparison_table", "heatmap", "scatter_plot"],
+  },
+  {
+    id: "evolution",
+    layouts: ["sparkline_trend", "dual_line", "waterfall", "stacked_columns", "stacked_share", "donut_metric", "funnel"],
   },
 ];
+
+const deux = (label: string, value: number, reference: number, highlight = false) => ({
+  ...barre(label, value, String(value), highlight),
+  compare_value: reference,
+  compare_display_value: String(reference),
+});
 
 const PAYSAGE = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice">' +
@@ -132,6 +134,59 @@ export const exempleDeSlide = (layout: SlideLayout, theme: SlideTheme, lang: Lan
           ? [["Rapide", "oui", "non"], ["Simple", "oui", "oui"], ["Prix", "10 €", "25 €"]]
           : [["Fast", "yes", "no"], ["Simple", "yes", "yes"], ["Price", "€10", "€25"]],
         highlight_column: 1,
+      },
+    },
+    kpi_grid: {
+      headline: fr ? "Plusieurs indicateurs d'un coup d'œil" : "Several indicators at a glance",
+      chart_data: [
+        { ...barre(fr ? "Clients" : "Customers", 480, "480", true), compare_value: 410, compare_display_value: "410" },
+        barre(fr ? "Satisfaction" : "Satisfaction", 92, "92 %"),
+        { ...barre(fr ? "Délai" : "Lead time", 4, fr ? "4 j" : "4 d"), compare_value: 7, compare_display_value: fr ? "7 j" : "7 d" },
+        barre(fr ? "Pays" : "Countries", 6, "6"),
+      ],
+      series_labels: ["2025", "2024"],
+    },
+    dual_line: {
+      headline: fr ? "Deux évolutions sur le même axe" : "Two trends on the same axis",
+      chart_data: [deux("T1", 20, 24), deux("T2", 32, 28), deux("T3", 45, 30), deux("T4", 66, 36, true)],
+      series_labels: fr ? ["Nous", "Marché"] : ["Us", "Market"],
+    },
+    waterfall: {
+      headline: fr ? "D'un total à l'autre, étape par étape" : "From one total to another, step by step",
+      chart_data: [
+        barre("2024", 100, "100"),
+        barre(fr ? "Ventes" : "Sales", 45, "+45", true),
+        barre(fr ? "Coûts" : "Costs", -25, "−25"),
+        barre("2025", 120, "120"),
+      ],
+    },
+    funnel: {
+      headline: fr ? "Ce qui reste à chaque étape" : "What remains at each step",
+      chart_data: [
+        barre(fr ? "Visites" : "Visits", 100, "1 000"),
+        barre(fr ? "Essais" : "Trials", 45, "450"),
+        barre(fr ? "Clients" : "Customers", 18, "180", true),
+      ],
+    },
+    scatter_plot: {
+      headline: fr ? "Chaque élément selon deux mesures" : "Each item on two measures",
+      chart_data: [deux("A", 10, 40), deux("B", 25, 85, true), deux("C", 40, 30), deux("D", 55, 65)],
+      series_labels: fr ? ["Prix", "Satisfaction"] : ["Price", "Satisfaction"],
+    },
+    stacked_columns: {
+      headline: fr ? "Une composition qui évolue" : "A mix that changes over time",
+      table_data: {
+        columns: ["", "A", "B", "C"],
+        rows: [["2023", "20", "15", "10"], ["2024", "32", "18", "12"], ["2025", "50", "20", "12"]],
+        highlight_column: 1,
+      },
+    },
+    heatmap: {
+      headline: fr ? "Les points forts et faibles d'une grille" : "Strong and weak spots in a grid",
+      table_data: {
+        columns: ["", "T1", "T2", "T3"],
+        rows: [["Nord", "62", "70", "88"], ["Sud", "45", "58", "66"], ["Est", "80", "76", "93"]],
+        highlight_column: null,
       },
     },
   };

@@ -2,6 +2,14 @@
 
 ## [Non publié]
 
+### Ajouté
+
+- Sept mises en page pour présenter des données : tableau de bord (2 à 6 indicateurs), courbes comparées, cascade (d'un
+  total à l'autre), entonnoir, nuage de points, colonnes empilées et carte de chaleur. L'IA les choisit quand le document
+  s'y prête ; dans le studio, elles sont dans le choix de mise en page, rangé en « Des chiffres à comparer » et « Des
+  évolutions et des répartitions ». Comme pour les autres graphiques, un chiffre absent du document est retiré et chaque
+  chiffre peut recevoir son explication.
+
 ### Corrigé
 
 - Chiffre clé en plein écran et dans la page web exportée : le bord droit du dernier chiffre n'est plus coupé.

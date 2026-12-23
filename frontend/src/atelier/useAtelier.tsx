@@ -20,6 +20,7 @@ import {
   projetDepuisPageHtml,
   SLIDES_MAX,
   SLIDES_MIN,
+  LAYOUTS_CHART,
 } from "../outils";
 import {
   SlideCanvas,
@@ -882,14 +883,7 @@ export function useAtelier(props: AtelierProps) {
       }
       setDonneesOuvertes((prev) => ({ ...prev, [uid]: true }));
     }
-    if (
-      nouveauLayout === "scale_bars" ||
-      nouveauLayout === "sparkline_trend" ||
-      nouveauLayout === "column_chart" ||
-      nouveauLayout === "versus" ||
-      nouveauLayout === "stacked_share" ||
-      nouveauLayout === "comparison_table"
-    ) {
+    if (nouveauLayout !== "donut_metric" && LAYOUTS_CHART.includes(nouveauLayout)) {
       // Les données déjà saisies sont gardées ; sinon le graphique attend celles du document.
       if (nouveauLayout === "versus" && courante.chart_data && courante.chart_data.length > 2) {
         patch.chart_data = courante.chart_data.slice(0, 2);

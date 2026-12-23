@@ -9,6 +9,8 @@ import unicodedata
 from functools import lru_cache
 from typing import Any, Iterable
 
+import graphiques
+
 MOTS_MAX_SLIDE = 20
 MOTS_MAX_TITRE = 9
 # Les petits entiers (« 3 leviers », « étape 2 ») ne sont pas vérifiés dans le texte courant, sauf s'ils portent
@@ -44,6 +46,14 @@ MESSAGES = {
         "versus": "Le face-à-face attend exactement 2 valeurs.",
         "stacked_share": "La répartition attend au moins 2 parts positives.",
         "comparison_table": "Le tableau attend au moins 2 options et 2 critères.",
+        "kpi_grid": "Le tableau de bord attend au moins 2 indicateurs.",
+        "dual_line": "Les courbes comparées attendent au moins 2 périodes, avec une valeur pour chaque série.",
+        "waterfall": "La cascade attend un départ, au moins une variation et une arrivée.",
+        "cascade": "La cascade ne tombe pas juste : départ et variations ne donnent pas l'arrivée.",
+        "funnel": "L'entonnoir attend au moins 2 étapes, de la plus grande à la plus petite.",
+        "scatter_plot": "Le nuage de points attend au moins 3 éléments avec deux mesures chacun.",
+        "stacked_columns": "Les colonnes empilées attendent au moins 2 lignes et 2 parties, avec un nombre positif partout.",
+        "heatmap": "La carte de chaleur attend au moins 2 lignes et 2 colonnes de chiffres.",
         "retire": "Valeur retirée du graphique : « {valeur} » n'apparaît pas dans le document.",
         "passage": "Passage source introuvable dans le document : il a peut-être été reformulé ou inventé.",
         "citation": "Citation introuvable dans le document : vérifiez qu'elle a bien été dite ou écrite.",
@@ -65,6 +75,14 @@ MESSAGES = {
         "versus": "Head-to-head expects exactly 2 values.",
         "stacked_share": "The breakdown expects at least 2 positive parts.",
         "comparison_table": "The table expects at least 2 options and 2 criteria.",
+        "kpi_grid": "The dashboard expects at least 2 indicators.",
+        "dual_line": "Compared lines expect at least 2 periods, with a value for each series.",
+        "waterfall": "The waterfall expects a start, at least one change and an end.",
+        "cascade": "The waterfall does not add up: start and changes do not give the end value.",
+        "funnel": "The funnel expects at least 2 steps, from largest to smallest.",
+        "scatter_plot": "The scatter plot expects at least 3 items with two measures each.",
+        "stacked_columns": "Stacked columns expect at least 2 rows and 2 parts, with a positive number everywhere.",
+        "heatmap": "The heatmap expects at least 2 rows and 2 columns of figures.",
         "retire": "Value removed from the chart: “{valeur}” does not appear in the document.",
         "passage": "Source passage not found in the document: it may have been reworded or made up.",
         "citation": "Quote not found in the document: check that it was really said or written.",
@@ -292,6 +310,25 @@ def mots_visibles(slide: dict[str, Any]) -> int:
     return sum(1 for mot in " ".join(morceaux).split() if re.search(r"\w", mot))
 
 
+def _problemes_graphiques(layout: str, donnees: list[Any], table: Any) -> list[str]:
+    valeurs = [float(_champ(item, "value") or 0) for item in donnees]
+    completes = [item for item in donnees if _champ(item, "compare_value") is not None]
+    if layout == "kpi_grid":
+        complet = len(donnees) >= 2
+    elif layout == "dual_line":
+        complet = len(donnees) >= 2 and len(completes) == len(donnees)
+    elif layout == "waterfall":
+        complet = len(donnees) >= 3
+    elif layout == "funnel":
+        complet = len(valeurs) >= 2 and valeurs[0] > 0 and valeurs[-1] >= 0 and valeurs == sorted(valeurs, reverse=True)
+    elif layout == "scatter_plot":
+        complet = len(completes) >= 3
+    else:
+        donnees_table = {cle: _champ(table or {}, cle) or [] for cle in ("columns", "rows")}
+        complet = graphiques.geometrie({"layout": layout, "table_data": donnees_table}) is not None
+    return [] if complet else [layout]
+
+
 def problemes_structure(slide: dict[str, Any]) -> list[str]:
     """Codes de layout incomplet (clés de MESSAGES)."""
     layout = slide.get("layout")
@@ -321,6 +358,8 @@ def problemes_structure(slide: dict[str, Any]) -> list[str]:
         lignes = _champ(table, "rows") or []
         if len(colonnes) < 3 or len(lignes) < 2:
             return ["comparison_table"]
+    if layout in graphiques.LAYOUTS:
+        return _problemes_graphiques(layout, donnees, slide.get("table_data"))
     if layout == "donut_metric" and slide.get("target_percent") is None and not pourcentage_du_stat(slide.get("stat")):
         return ["donut_metric"]
     if layout == "big_stat" and not (slide.get("stat") or "").strip():
@@ -495,6 +534,9 @@ def alertes_slide(
     """Alertes lisibles pour une slide : structure, densité, chiffres, passages et noms à vérifier."""
     textes = MESSAGES[langue_courte(langue)]
     alertes = [textes[code] for code in problemes_structure(slide)]
+    if slide.get("layout") == "waterfall" and not alertes:
+        if graphiques.ecart_cascade([float(_champ(it, "value") or 0) for it in slide.get("chart_data") or []]):
+            alertes.append(textes["cascade"])
     if not slide.get("is_appendix"):
         n = mots_visibles(slide)
         if n > MOTS_MAX_SLIDE:

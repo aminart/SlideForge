@@ -467,7 +467,7 @@
               <ul class="mini-items">
                 <li>↗ {% for pt in slide.sparkline_geom.points %}{{ pt.label }} ({{ pt.display_value }}){% if not loop.last %} → {% endif %}{% endfor %}</li>
               </ul>
-              {% elif slide.layout in ["column_chart", "versus", "stacked_share"] and slide.chart_data %}
+              {% elif slide.layout in ["column_chart", "versus", "stacked_share", "kpi_grid", "dual_line", "waterfall", "funnel"] and slide.chart_data %}
               <ul class="mini-items">
                 {% for item in slide.chart_data[:4] %}
                 <li>▪ {{ item.label }} : {% if item.compare_value is not none %}{{ item.compare_display_value }} → {% endif %}{{ item.display_value }}</li>
@@ -478,6 +478,19 @@
                 <li>▦ {{ slide.table_geom.columns[1:] | join(" · ") }}</li>
                 {% for ligne in slide.table_geom.rows[:2] %}
                 <li>▪ {{ ligne.label }} : {{ ligne.cells | map(attribute="text") | join(" / ") }}</li>
+                {% endfor %}
+              </ul>
+              {% elif slide.layout == "scatter_plot" and slide.graphique %}
+              <ul class="mini-items">
+                {% for p in slide.graphique.points[:4] %}
+                <li>▪ {{ p.label }} : {{ p.valeurs }}</li>
+                {% endfor %}
+              </ul>
+              {% elif slide.layout in ["stacked_columns", "heatmap"] and slide.graphique %}
+              <ul class="mini-items">
+                <li>▦ {{ slide.table_data.columns[1:] | join(" · ") }}</li>
+                {% for ligne in slide.table_data.rows[:3] %}
+                <li>▪ {{ ligne[0] }} : {{ ligne[1:] | join(" / ") }}</li>
                 {% endfor %}
               </ul>
               {% elif slide.layout == "custom_visual" %}

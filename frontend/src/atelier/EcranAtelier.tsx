@@ -5,7 +5,7 @@ import { PanneauExplications } from "./PanneauExplications";
 import { chiffresDeLaSlide } from "../explications";
 import { ChoixMiseEnPage } from "./ChoixMiseEnPage";
 import { PanneauVisuels, ReglagesVisuel } from "./PanneauVisuels";
-import { LAYOUTS_CHART, STYLES_DECK, TRANSITIONS_DECK, estimerSecondesSlide, formaterDuree } from "../outils";
+import { LAYOUTS_CHART, LAYOUTS_TABLEAU, STYLES_DECK, TRANSITIONS_DECK, estimerSecondesSlide, formaterDuree } from "../outils";
 import { SlideCanvas, type DeckTransition } from "../SlideCanvas";
 import { EditeurThemePersonnalise, SectionThemesPersonnalises } from "./ThemesPersonnalises";
 import { type Atelier } from "./useAtelier";
@@ -557,7 +557,7 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
               />
             )}
 
-            {slideActive.layout === "comparison_table" && donneesOuvertes[slideActive._uid] && (
+            {LAYOUTS_TABLEAU.includes(slideActive.layout) && donneesOuvertes[slideActive._uid] && (
               <EditeurTableau
                 slide={slideActive}
                 onChange={(patch) => modifierSlideParUid(slideActive._uid, patch, false)}
@@ -566,7 +566,7 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
             )}
 
             {LAYOUTS_CHART.includes(slideActive.layout) &&
-              slideActive.layout !== "comparison_table" &&
+              !LAYOUTS_TABLEAU.includes(slideActive.layout) &&
               donneesOuvertes[slideActive._uid] && (
               <EditeurChartData
                 uid={slideActive._uid}

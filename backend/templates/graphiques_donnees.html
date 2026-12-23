@@ -1,0 +1,131 @@
+{# Slides de données calculées par backend/graphiques.py (slide.graphique). Même dessin dans le studio :
+   frontend/src/GraphiquesDonnees.tsx. La macro `explique` vient de deck.html. #}
+{% set g = slide.graphique %}
+{% if slide.kicker %}<div class="kicker" data-morph-role="kicker">{{ slide.kicker }}</div>{% endif %}
+<h2 class="headline" data-morph-role="headline">{{ slide.headline }}</h2>
+{% if not g %}
+<div class="visual-placeholder chart-empty">
+  <span class="visual-placeholder-badge">{{ "Data needed" if is_en else "Données à ajouter" }}</span>
+  <p class="visual-placeholder-query">{{ "Add the figures from your document in SlideForge." if is_en else "Ajoutez les chiffres de votre document dans SlideForge." }}</p>
+</div>
+
+{% elif slide.layout == "kpi_grid" %}
+<div class="gd gd-kpi spotlight-group" style="--gd-colonnes: {{ g.colonnes }};">
+  {% for k in g.cartes %}
+  <div class="gd-carte gd-anime interactive-card{% if k.highlight %} is-highlight{% endif %}" style="--gd-delai: {{ k.delay_s }}s;"{{ explique(k.explanation, k.label, k.display_value) }}>
+    <span class="gd-texte gd-kpi-label">{{ k.label }}</span>
+    <span class="gd-valeur gd-kpi-valeur is-{{ k.taille }}">{{ k.display_value }}</span>
+    {% if k.reference %}<span class="gd-texte gd-kpi-ref"><b>{{ k.sens }}</b> {% if g.nom_reference %}{{ g.nom_reference }}{{ ": " if is_en else " : " }}{% endif %}{{ k.reference }}</span>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+{% elif slide.layout == "dual_line" %}
+{% if g.series %}
+<div class="gd-legende">
+  <span><i class="gd-puce-trait"></i>{{ g.series[0] }}</span>
+  <span><i class="gd-puce-trait is-ref"></i>{{ g.series[1] }}</span>
+</div>
+{% endif %}
+<div class="gd gd-panneau">
+  <div class="gd-trace">
+    <svg class="gd-lignes" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <path class="gd-ligne is-ref" d="{{ g.trace_ref }}" />
+      <path class="gd-ligne" d="{{ g.trace }}" />
+    </svg>
+    {% for p in g.points %}
+    <div class="gd-releve gd-anime{% if p.highlight %} is-highlight{% endif %}" style="left: {{ p.x }}%; width: {{ g.largeur }}%; --gd-delai: {{ p.delay_s }}s;"{{ explique(p.explanation, p.label, p.display_value ~ " / " ~ p.reference) }}>
+      <i class="gd-point is-ref" style="top: {{ p.y_ref }}%;"></i>
+      <span class="gd-valeur gd-note is-ref {{ 'est-dessous' if p.dessus else 'est-dessus' }}" style="top: {{ p.y_ref }}%;">{{ p.reference }}</span>
+      <i class="gd-point" style="top: {{ p.y }}%;"></i>
+      <span class="gd-valeur gd-note {{ 'est-dessus' if p.dessus else 'est-dessous' }}" style="top: {{ p.y }}%;">{{ p.display_value }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="gd-axe">
+    {% for p in g.points %}<span class="gd-texte{% if p.highlight %} is-highlight{% endif %}" style="left: {{ p.x }}%; width: {{ g.largeur }}%;">{{ p.label }}</span>{% endfor %}
+  </div>
+</div>
+
+{% elif slide.layout == "waterfall" %}
+<div class="gd gd-panneau">
+  <div class="gd-cascade">
+    <i class="gd-zero" style="bottom: {{ g.zero }}%;"></i>
+    {% for b in g.barres %}
+    <div class="gd-marche{% if b.highlight %} is-highlight{% endif %}"{{ explique(b.explanation, b.label, b.display_value) }}>
+      <div class="gd-barre est-{{ b.genre }} gd-anime" style="bottom: {{ b.bas }}%; height: {{ b.hauteur }}%; --gd-delai: {{ b.delay_s }}s;"><span class="gd-valeur">{{ b.display_value }}</span></div>
+      {% if not loop.last %}<i class="gd-lien" style="bottom: {{ b.niveau }}%;"></i>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  <div class="gd-pied">
+    {% for b in g.barres %}<span class="gd-texte{% if b.highlight %} is-highlight{% endif %}">{{ b.label }}</span>{% endfor %}
+  </div>
+</div>
+
+{% elif slide.layout == "funnel" %}
+<div class="gd gd-entonnoir">
+  {% for e in g.etapes %}
+  <div class="gd-etape gd-anime{% if e.highlight %} is-highlight{% endif %}" style="--gd-delai: {{ e.delay_s }}s;"{{ explique(e.explanation, e.label, e.display_value) }}>
+    <span class="gd-texte gd-etape-label">{{ e.label }}</span>
+    <div class="gd-trapeze{% if e.plein %} est-plein{% endif %}" style="clip-path: polygon({{ e.haut }}% 0, {{ 100 - e.haut }}% 0, {{ 100 - e.bas }}% 100%, {{ e.bas }}% 100%);"></div>
+    <span class="gd-valeur gd-etape-valeur">{{ e.display_value }}</span>
+  </div>
+  {% endfor %}
+</div>
+
+{% elif slide.layout == "scatter_plot" %}
+<div class="gd gd-panneau gd-nuage">
+  {% if g.axe_y %}<div class="gd-texte gd-axe-y">↑ {{ g.axe_y }}</div>{% endif %}
+  <div class="gd-trace gd-plan">
+    {% for p in g.points %}
+    <div class="gd-repere gd-anime est-{{ p.place }}{% if p.highlight %} is-highlight{% endif %}" style="left: {{ p.x }}%; top: {{ p.y }}%; --gd-delai: {{ p.delay_s }}s;"{{ explique(p.explanation, p.label, p.valeurs) }}>
+      <i></i>
+      <span class="gd-repere-texte"><b>{{ p.label }}</b><span class="gd-valeur">{{ p.valeurs }}</span></span>
+    </div>
+    {% endfor %}
+  </div>
+  {% if g.axe_x %}<div class="gd-texte gd-axe-x">{{ g.axe_x }} →</div>{% endif %}
+</div>
+
+{% elif slide.layout == "stacked_columns" %}
+<div class="gd-legende">
+  {% for l in g.legende %}<span><i class="gd-ton-{{ l.ton }}"></i>{{ l.label }}</span>{% endfor %}
+</div>
+<div class="gd gd-panneau">
+  <div class="gd-piles">
+    {% for p in g.piles %}
+    <div class="gd-pile gd-anime" style="--gd-delai: {{ p.delay_s }}s;">
+      {% for s in p.segments %}
+      <div class="gd-segment gd-ton-{{ s.ton }}{% if s.taille %} is-{{ s.taille }}{% endif %}" style="height: {{ s.hauteur }}%;" title="{{ s.label }} : {{ s.display_value }}"{{ explique(s.explanation, s.label, s.display_value) }}><span class="gd-valeur">{{ s.display_value }}</span></div>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+  <div class="gd-pied">
+    {% for p in g.piles %}<span class="gd-texte">{{ p.label }}</span>{% endfor %}
+  </div>
+</div>
+
+{% elif slide.layout == "heatmap" %}
+<div class="gd gd-chaleur">
+  <table>
+    <thead>
+      <tr><th scope="col" class="gd-texte">{{ g.coin }}</th>{% for c in g.colonnes %}<th scope="col" class="gd-texte">{{ c }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+      {% for r in g.rangees %}
+      <tr class="gd-anime" style="--gd-delai: {{ (0.1 + loop.index0 * 0.09) | round(2) }}s;">
+        <th scope="row" class="gd-texte">{{ r.label }}</th>
+        {% for c in r.cellules %}
+        <td class="gd-case{% if c.niveau is not none %} gd-niveau-{{ c.niveau }}{% endif %}"{{ explique(c.explanation, c.libelle, c.display_value) }}><span class="gd-valeur">{{ c.display_value }}</span></td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div class="gd-echelle" aria-hidden="true">
+    <span>{{ g.mini }}</span>{% for n in g.niveaux %}<i class="gd-niveau-{{ n }}"></i>{% endfor %}<span>{{ g.maxi }}</span>
+  </div>
+</div>
+{% endif %}
