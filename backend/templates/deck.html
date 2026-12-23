@@ -885,7 +885,10 @@
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
-      margin: 6px 0 22px;
+      /* Le dégradé ne peint que l'intérieur du bloc, et l'espacement négatif fait dépasser le dernier caractère à
+         droite : cette marge intérieure évite de le couper, la marge négative garde la mise en page. */
+      padding: 0.1em;
+      margin: calc(6px - 0.1em) -0.1em calc(22px - 0.1em);
       cursor: pointer;
     }
     .layout-big_stat .headline { font-size: 42px; max-width: 860px; font-weight: 700; }

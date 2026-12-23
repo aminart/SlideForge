@@ -2,6 +2,9 @@
 
 ## [Non publié]
 
+### Corrigé
+
+- Chiffre clé en plein écran et dans la page web exportée : le bord droit du dernier chiffre n'est plus coupé.
 ### Ajouté
 
 - Bouton « Aperçu » du studio : la slide en cours s'ouvre directement en plein écran, telle qu'en présentation, sans
