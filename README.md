@@ -16,7 +16,8 @@ par slide, peu de mots à l'écran, et l'essentiel du discours dans les notes de
      document, slides trop chargées, titres trop longs, layouts incomplets.
 3. **Studio.** Le 2ᵉ onglet, accessible dès qu'une présentation est ouverte. Chaque slide se modifie directement : texte, mise en page (17 layouts : chiffre clé, contraste,
    trois piliers, frise, barres, colonnes, face-à-face, répartition, tableau comparatif, jauge, courbe, schéma sur
-   mesure…), thème sombre ou clair, données des graphiques,
+   mesure…), thème sombre ou clair, données des graphiques, explication de chaque chiffre
+   (elle s'ouvre au clic pendant la présentation),
    schémas Mermaid, images extraites du document, notes. On peut reformuler une slide avec l'IA. Les points à
    vérifier restent affichés jusqu'à « C'est vérifié ».
 4. **Présenter ou exporter.** « Présenter » ouvre le deck en plein écran dans l'app. Exporter donne :

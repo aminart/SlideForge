@@ -2,6 +2,12 @@
 
 ## [Non publié]
 
+### Ajouté
+
+- Explication des chiffres : dans le studio, cliquer sur un chiffre d'un graphique, d'un tableau ou d'une jauge (ou sur
+  « Explications », aussi pour le chiffre clé) permet d'écrire pourquoi il vaut cela. En présentation et dans la page web
+  exportée, un clic sur ce chiffre, souligné de points, ouvre l'explication à côté.
+
 ## [0.5.0] — 2026-12-22
 
 ### Ajouté
