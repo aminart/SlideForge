@@ -2,6 +2,18 @@
 
 ## [Non publié]
 
+### Ajouté
+
+- Visuels sur n'importe quelle slide (bouton « Ajouter un visuel » du studio) : une image choisie, collée ou déposée, une
+  image du document, ou un schéma. À gauche ou à droite, le texte se resserre pour lui faire de la place ; on peut
+  aussi le glisser où l'on veut et l'agrandir. Les visuels sont enregistrés avec la présentation et suivent dans la
+  présentation, la page web et le PDF ; le mémo montre la première image.
+
+### Modifié
+
+- Cliquer sur une image du document l'ajoute à la slide sans changer sa mise en page. Les grandes photos sont réduites
+  à l'ajout pour garder des présentations légères.
+
 ## [0.5.0] — 2026-12-22
 
 ### Ajouté

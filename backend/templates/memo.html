@@ -273,6 +273,17 @@
       border: 1px solid rgba(128, 138, 178, 0.25);
     }
 
+    /* Premier visuel ajouté par l'orateur, en repère dans le coin de la miniature */
+    .mini-visuel {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      z-index: 2;
+      max-width: 84px;
+      max-height: 60px;
+      border-radius: 5px;
+    }
+
     .mini-diagram-tag {
       padding: 8px;
       border-radius: 6px;
@@ -411,6 +422,9 @@
             <img class="mini-bg" src="{{ slide.image_data }}" alt="" />
             {% endif %}
 
+            {% for v in slide.visuals if v.kind == "image" %}
+            {% if loop.first %}<img class="mini-visuel" src="{{ v.src }}" alt="{{ v.alt }}" />{% endif %}
+            {% endfor %}
             {% if slide.layout == "split_visual" %}
             <div class="mini-split">
               <div class="mini-inner">

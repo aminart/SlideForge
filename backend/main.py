@@ -198,6 +198,8 @@ BgPattern = Literal["none", "grid", "dots", "gradient"]
 
 DEFAULT_FONT_HEADING = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif'
 DEFAULT_FONT_BODY = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif'
+TAILLE_MAX_VISUEL_DATA_URL = 12 * 1024 * 1024  # visuel ajouté sur une slide, en Data URL Base64
+VISUELS_MAX = 6  # par slide
 TAILLE_MAX_LOGO_DATA_URL = 3 * 1024 * 1024  # 3 Mo en Data URL Base64
 
 AUDIENCE_DIRECTIVES: dict[AudiencePreset, str] = {
@@ -521,6 +523,58 @@ class TableData(BaseModel):
             self.highlight_column = None
 
 
+def _nombre_borne(v: Any, defaut: float, mini: float, maxi: float) -> float:
+    try:
+        valeur = float(v)
+    except (TypeError, ValueError):
+        return defaut
+    return max(mini, min(maxi, valeur)) if math.isfinite(valeur) else defaut
+
+
+class Visuel(BaseModel):
+    """Visuel ajouté par l'orateur sur une slide, quelle que soit sa mise en page : une image ou un schéma Mermaid.
+
+    À droite ou à gauche, le texte se resserre pour lui laisser la place ; « free », il est posé librement.
+    Position et largeur sont en % de la slide ; la hauteur suit les proportions du visuel.
+    """
+
+    id: str = ""
+    kind: Literal["image", "diagram"] = "image"
+    src: str = ""
+    code: str = ""
+    alt: str = ""
+    place: Literal["right", "left", "free"] = "right"
+    x: float = 0.0
+    y: float = 0.0
+    w: float = 34.0
+
+    @field_validator("id", "alt", mode="before")
+    @classmethod
+    def _texte_court(cls, v: Any) -> str:
+        return " ".join(str(v or "").split())[:200]
+
+    @field_validator("src", mode="before")
+    @classmethod
+    def _valider_src(cls, v: Any) -> str:
+        texte = str(v or "").strip()
+        return texte if texte.startswith("data:image/") and len(texte) <= TAILLE_MAX_VISUEL_DATA_URL else ""
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def _valider_code(cls, v: Any) -> str:
+        return str(v or "").strip()[:8000]
+
+    @field_validator("x", "y", mode="before")
+    @classmethod
+    def _borner_position(cls, v: Any) -> float:
+        return _nombre_borne(v, 0.0, 0.0, 95.0)
+
+    @field_validator("w", mode="before")
+    @classmethod
+    def _borner_largeur(cls, v: Any) -> float:
+        return _nombre_borne(v, 34.0, 5.0, 100.0)
+
+
 class Slide(BaseModel):
     layout: SlideLayout
     theme: SlideTheme = "dark"
@@ -539,6 +593,7 @@ class Slide(BaseModel):
     series_labels: list[str] = Field(default_factory=list)
     table_data: TableData | None = None
     target_percent: float | None = Field(default=None, ge=0.0, le=100.0)
+    visuals: list[Visuel] = Field(default_factory=list)
     is_appendix: bool = False
     speaker_notes: str = ""
     # Acte de l'histoire (situation, tension, resolution, conclusion) : il règle le rythme sombre / clair.
@@ -724,6 +779,20 @@ class Slide(BaseModel):
         if isinstance(v, (dict, TableData)):
             return v
         return None
+
+    @field_validator("visuals", mode="before")
+    @classmethod
+    def _normaliser_visuels(cls, v: Any) -> list[Visuel]:
+        """Un visuel illisible est écarté sans faire perdre la slide."""
+        gardes: list[Visuel] = []
+        for item in v if isinstance(v, list) else []:
+            try:
+                visuel = Visuel.model_validate(item)
+            except ValidationError:
+                continue
+            if visuel.src if visuel.kind == "image" else visuel.code:
+                gardes.append(visuel)
+        return gardes[:VISUELS_MAX]
 
     @field_validator("target_percent", mode="before")
     @classmethod
@@ -1781,7 +1850,7 @@ def _relire_storyboard(
             problemes.append(f"- Slide {index}: {alerte}")
 
     a_relire = [
-        {"index": index, **slide.model_dump(exclude={"image_data", "custom_svg", "svg_graphic", "alerts"})}
+        {"index": index, **slide.model_dump(exclude={"image_data", "visuals", "custom_svg", "svg_graphic", "alerts"})}
         for index, slide in enumerate(storyboard.slides)
     ]
     morceaux = list(consignes)
@@ -1837,7 +1906,7 @@ def _appeler_ia_reformulation_slide(demande: SlideRewriteRequest) -> Slide:
     if not consigne:
         raise HTTPException(status_code=422, detail="Précisez une consigne de reformulation.")
 
-    slide_sans_image = demande.slide.model_dump(exclude={"image_data", "alerts"})
+    slide_sans_image = demande.slide.model_dump(exclude={"image_data", "visuals", "alerts"})
     langue_norm = (demande.language or "fr").strip().lower()
     if langue_norm.startswith("en"):
         contexte = ["Language: English (en). Write all rewritten slide text and speaker_notes strictly in English."]
@@ -1878,10 +1947,11 @@ def _appeler_ia_reformulation_slide(demande: SlideRewriteRequest) -> Slide:
         autorisees = qualite.nombres_du_texte(demande.source_markdown) | _valeurs_de_la_slide(demande.slide)
         nouvelle, _ = _ecarter_valeurs_slide(nouvelle, autorisees)
 
-    # Préserve l'image Base64, le statut annexe et le passage source déjà connus
+    # Préserve l'image Base64, les visuels ajoutés, le statut annexe et le passage source déjà connus
     nouvelle = nouvelle.model_copy(
         update={
             "image_data": demande.slide.image_data,
+            "visuals": demande.slide.visuals,
             "is_appendix": demande.slide.is_appendix,
             "act": demande.slide.act,
             "source_excerpt": demande.slide.source_excerpt,

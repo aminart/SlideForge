@@ -48,6 +48,7 @@ import {
 } from "../types";
 import { type ModeChargement, type EtapeGeneration, lireGenerationEnDirect } from "../BarreChargement";
 import { DICT, type Lang, useLang } from "../i18n";
+import { VISUELS_MAX, lireImage, nouveauVisuel, visuelsValides, type Visuel } from "../Visuels";
 
 export interface AtelierProps {
   ia: EtatIA | null;
@@ -71,7 +72,8 @@ export function useAtelier(props: AtelierProps) {
   const [markdown, setMarkdown] = React.useState("");
   const [extractionInfo, setExtractionInfo] = React.useState<ExtractionInfo | null>(null);
   const [galerieImages, setGalerieImages] = React.useState<ImageExtrait[]>([]);
-  const [galerieOuverte, setGalerieOuverte] = React.useState(false);
+  const [visuelActif, setVisuelActif] = React.useState<string | null>(null);
+  const [visuelsOuverts, setVisuelsOuverts] = React.useState(false);
   const [texteSourceVisible, setTexteSourceVisible] = React.useState(false);
   const [optionsOuvertes, setOptionsOuvertes] = React.useState(false);
   const [titreSouhaite, setTitreSouhaite] = React.useState("");
@@ -387,7 +389,7 @@ export function useAtelier(props: AtelierProps) {
       const images: ImageExtrait[] = Array.isArray(donnees.images) ? donnees.images : [];
       setMarkdown(donnees.markdown);
       setGalerieImages(images);
-      setGalerieOuverte(false);
+      setVisuelsOuverts(false);
       setExtractionInfo({
         filename: donnees.filename,
         words: donnees.words,
@@ -787,9 +789,11 @@ export function useAtelier(props: AtelierProps) {
       }
 
       // Une image distante ne serait ni exportable ni privée : seules les images intégrées sont gardées
-      const slides = brutBoard.slides.map((s) =>
-        s.image_data && !s.image_data.startsWith("data:image/") ? { ...s, image_data: null } : s,
-      );
+      const slides = brutBoard.slides.map((s) => ({
+        ...s,
+        image_data: s.image_data?.startsWith("data:image/") ? s.image_data : null,
+        visuals: visuelsValides(s.visuals),
+      }));
       const board = attacherUids({ ...brutBoard, slides });
       sessionRef.current += 1;
       ignorerAutoSauvegardeRef.current = true;
@@ -933,6 +937,7 @@ export function useAtelier(props: AtelierProps) {
         ...courant.slides[idx],
         _uid: nouveauUid,
         body_items: [...courant.slides[idx].body_items],
+        visuals: courant.slides[idx].visuals?.map((v) => ({ ...v, id: nouveauVisuel({}).id })),
         chart_data: courant.slides[idx].chart_data ? courant.slides[idx].chart_data.map((c) => ({ ...c })) : undefined,
       };
       const slides = [...courant.slides];
@@ -999,22 +1004,62 @@ export function useAtelier(props: AtelierProps) {
     setSlideActiveUid(nouveauUid);
   };
 
-  const appliquerImageGalerie = (img: ImageExtrait) => {
-    if (!storyboard || storyboard.slides.length === 0) return;
-    const cible = storyboard.slides.find((s) => s._uid === slideActiveUid) ?? storyboard.slides[0];
-    const gardeLayout = cible.layout === "split_visual" || cible.layout === "full_bleed_image";
-    modifierSlideParUid(
-      cible._uid,
-      {
-        layout: gardeLayout ? cible.layout : "split_visual",
-        image_data: img.data_url,
-        image_query: cible.image_query || img.name,
-      },
-      true,
-    );
-    const num = storyboard.slides.findIndex((s) => s._uid === cible._uid) + 1;
-    setToastInfo({ message: t.messages.imageApplied(img.name, num), peutAnnuler: true });
+  /** Ajoute un visuel sur la slide active, sans changer sa mise en page. */
+  const ajouterVisuel = (contenu: Partial<Visuel>) => {
+    const cible = storyboard?.slides.find((s) => s._uid === slideActiveUid) ?? storyboard?.slides[0];
+    if (!cible) return;
+    const existants = cible.visuals ?? [];
+    if (existants.length >= VISUELS_MAX) {
+      setErreur(t.visuals.tooMany(VISUELS_MAX));
+      return;
+    }
+    // Sur une image plein écran, le texte est en bas : le visuel est posé librement, sans le resserrer.
+    const place = cible.layout === "full_bleed_image" ? { place: "free" as const, x: 62, y: 14 } : { place: "right" as const };
+    // Un schéma a besoin de largeur pour que ses textes restent lisibles.
+    const largeur = contenu.kind === "diagram" && place.place === "right" ? { w: 42 } : {};
+    const visuel = nouveauVisuel({ ...largeur, ...place, ...contenu });
+    modifierSlideParUid(cible._uid, { visuals: [...existants, visuel] }, true);
+    setVisuelActif(visuel.id);
   };
+
+  /** Une image va dans l'emplacement prévu par la mise en page s'il est vide, sinon elle s'ajoute à la slide. */
+  const ajouterImage = (dataUrl: string, nom = "") => {
+    const cible = storyboard?.slides.find((s) => s._uid === slideActiveUid) ?? storyboard?.slides[0];
+    if (!cible) return;
+    setErreur(null);
+    const alt = nom.replace(/\.[a-z0-9]{2,5}$/i, "");
+    const emplacementVide =
+      (cible.layout === "split_visual" && !cible.image_data && !cible.diagram_code && !cible.svg_graphic) ||
+      (cible.layout === "full_bleed_image" && !cible.image_data);
+    if (emplacementVide) modifierSlideParUid(cible._uid, { image_data: dataUrl }, true);
+    else ajouterVisuel({ src: dataUrl, alt });
+  };
+
+  const ajouterFichierImage = async (fichier: File) => {
+    try {
+      ajouterImage(await lireImage(fichier, t.image), fichier.name);
+    } catch (err) {
+      setErreur(err instanceof Error ? err.message : t.image.errRead);
+    }
+  };
+
+  // Coller une image (capture d'écran, image copiée) l'ajoute à la slide ; coller du texte reste normal.
+  const ajouterFichierImageRef = React.useRef(ajouterFichierImage);
+  ajouterFichierImageRef.current = ajouterFichierImage;
+  React.useEffect(() => {
+    if (page !== "studio") return;
+    const surCollage = (e: ClipboardEvent) => {
+      const fichier = Array.from(e.clipboardData?.files ?? []).find((f) => f.type.startsWith("image/"));
+      if (!fichier) return;
+      const tag = (e.target as HTMLElement | null)?.tagName || "";
+      const dansUnChamp = tag === "INPUT" || tag === "TEXTAREA";
+      if (dansUnChamp && e.clipboardData?.types.includes("text/plain")) return;
+      e.preventDefault();
+      void ajouterFichierImageRef.current(fichier);
+    };
+    window.addEventListener("paste", surCollage);
+    return () => window.removeEventListener("paste", surCollage);
+  }, [page]);
 
   /** Enregistre ce qui ne l'est pas encore. Rend false si l'on préfère rester sur la présentation ouverte. */
   const enregistrerAvantDeQuitter = async (): Promise<boolean> => {
@@ -1037,7 +1082,7 @@ export function useAtelier(props: AtelierProps) {
     setMarkdown("");
     setExtractionInfo(null);
     setGalerieImages([]);
-    setGalerieOuverte(false);
+    setVisuelsOuverts(false);
     setTexteSourceVisible(false);
     setTitreSouhaite("");
     setPublicCible("");
@@ -1400,8 +1445,8 @@ export function useAtelier(props: AtelierProps) {
     setExtractionInfo,
     galerieImages,
     setGalerieImages,
-    galerieOuverte,
-    setGalerieOuverte,
+    visuelsOuverts,
+    setVisuelsOuverts,
     texteSourceVisible,
     setTexteSourceVisible,
     optionsOuvertes,
@@ -1536,7 +1581,11 @@ export function useAtelier(props: AtelierProps) {
     dupliquerSlide,
     supprimerSlide,
     ajouterSlide,
-    appliquerImageGalerie,
+    visuelActif,
+    setVisuelActif,
+    ajouterVisuel,
+    ajouterImage,
+    ajouterFichierImage,
     nouvellePresentation,
     reprendrePresentation,
     ouvrirPresentation,
