@@ -2,6 +2,8 @@
 
 ## [Non publié]
 
+## [0.6.0] — 2026-12-23
+
 ### Ajouté
 
 - Explication des chiffres : dans le studio, cliquer sur un chiffre d'un graphique, d'un tableau ou d'une jauge (ou sur
