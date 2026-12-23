@@ -9,12 +9,9 @@
   s'y prête ; dans le studio, elles sont dans le choix de mise en page, rangé en « Des chiffres à comparer » et « Des
   évolutions et des répartitions ». Comme pour les autres graphiques, un chiffre absent du document est retiré et chaque
   chiffre peut recevoir son explication.
-
-### Corrigé
-
-- Chiffre clé en plein écran et dans la page web exportée : le bord droit du dernier chiffre n'est plus coupé.
-### Ajouté
-
+- Trois mises en page pour des recommandations en texte : une liste argumentée (action, raison, priorité ou délai), une
+  recommandation clé avec ses raisons, et des constats face aux actions proposées. L'IA les utilise quand le document
+  recommande quelque chose ; ces slides peuvent porter jusqu'à 60 mots.
 - Bouton « Aperçu » du studio : la slide en cours s'ouvre directement en plein écran, telle qu'en présentation, sans
   repasser par les précédentes. Échap ramène au studio, sur la même slide.
 
@@ -22,8 +19,10 @@
 
 - Les notes pour l'oral sont visibles par défaut dans le studio, et leur champ s'agrandit tout seul pour montrer tout le
   texte. Le bouton « Notes » les masque ou les remet pour toutes les slides.
+
 ### Corrigé
 
+- Chiffre clé en plein écran et dans la page web exportée : le bord droit du dernier chiffre n'est plus coupé.
 - Studio : la barre d'espace fonctionne à nouveau en écrivant dans les slides à trois cartes, avant / après et
   chronologie. L'espace tapée à la fin d'un titre ou d'un texte était effacée aussitôt.
 

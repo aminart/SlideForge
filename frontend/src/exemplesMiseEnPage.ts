@@ -3,8 +3,9 @@ import { type Slide, type SlideLayout, type SlideTheme } from "./SlideCanvas";
 import { MODELES_SVG_CUSTOM } from "./outils";
 
 /** Les mises en page, rangées par usage, telles que le choix en vignettes les présente. */
-export const FAMILLES_LAYOUTS: { id: "message" | "structure" | "visuel" | "comparer" | "evolution"; layouts: SlideLayout[] }[] = [
+export const FAMILLES_LAYOUTS: { id: "message" | "recommander" | "structure" | "visuel" | "comparer" | "evolution"; layouts: SlideLayout[] }[] = [
   { id: "message", layouts: ["hero_title", "big_stat", "quote", "takeaway"] },
+  { id: "recommander", layouts: ["recommendations", "key_recommendation", "finding_action"] },
   { id: "structure", layouts: ["three_pillars", "contrast", "timeline"] },
   { id: "visuel", layouts: ["split_visual", "full_bleed_image", "custom_visual"] },
   {
@@ -87,6 +88,24 @@ export const exempleDeSlide = (layout: SlideLayout, theme: SlideTheme, lang: Lan
       body_items: fr
         ? ["Janvier : cadrage", "Mars : pilote", "Juin : lancement"]
         : ["January: scoping", "March: pilot", "June: launch"],
+    },
+    recommendations: {
+      headline: fr ? "Ce que nous recommandons" : "What we recommend",
+      body_items: fr
+        ? ["Regrouper les achats : un seul contrat, de meilleurs prix | Priorité 1", "Former les équipes : moins d'erreurs dès le départ | T1", "Suivre les délais : un point chaque mois"]
+        : ["Group purchases: one contract, better prices | Priority 1", "Train the teams: fewer mistakes from day one | Q1", "Track lead times: a monthly review"],
+    },
+    key_recommendation: {
+      headline: fr ? "Choisir l'offre B dès janvier" : "Choose offer B from January",
+      body_items: fr
+        ? ["Plus simple : un seul outil pour tous", "Plus sûre : support inclus", "Plus rapide : prête en un mois"]
+        : ["Simpler: one tool for everyone", "Safer: support included", "Faster: ready in a month"],
+    },
+    finding_action: {
+      headline: fr ? "Du constat à l'action" : "From finding to action",
+      body_items: fr
+        ? ["Trop de validations → Un seul valideur | Janvier", "Des données dispersées → Une base commune", "Des délais flous → Un calendrier partagé"]
+        : ["Too many approvals → A single approver | January", "Scattered data → One shared base", "Unclear deadlines → A shared calendar"],
     },
     split_visual: {
       headline: fr ? "Du texte à côté d'une image" : "Text next to an image",

@@ -1,0 +1,51 @@
+{# Slides de recommandations (slide.recommandations vient de backend/recommandations.py). Même dessin dans le studio :
+   frontend/src/Recommandations.tsx. #}
+{% if slide.layout == "key_recommendation" %}
+<div class="rc rc-cle">
+  <div class="rc-cle-texte">
+    {% if slide.kicker %}<div class="kicker" data-morph-role="kicker">{{ slide.kicker }}</div>{% endif %}
+    <h2 class="headline" data-morph-role="headline">{{ slide.headline }}</h2>
+    <div class="accent-rule" data-morph-role="rule"></div>
+  </div>
+  {% if slide.recommandations %}
+  <div class="rc-raisons spotlight-group">
+    {% for r in slide.recommandations %}
+    <div class="rc-carte interactive-card reveal-item">
+      <span class="rc-num" aria-hidden="true">✓</span>
+      <div class="rc-corps">
+        <div class="rc-titre">{{ r.titre }}</div>
+        {% if r.detail %}<div class="rc-detail">{{ r.detail }}</div>{% endif %}
+        {% if r.repere %}<span class="rc-repere">{{ r.repere }}</span>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% else %}
+{% if slide.kicker %}<div class="kicker" data-morph-role="kicker">{{ slide.kicker }}</div>{% endif %}
+<h2 class="headline" data-morph-role="headline">{{ slide.headline }}</h2>
+<div class="rc {{ 'rc-liste' if slide.layout == 'recommendations' else 'rc-paires' }} spotlight-group">
+  {% for r in slide.recommandations %}
+  {% if slide.layout == "recommendations" %}
+  <div class="rc-carte interactive-card reveal-item">
+    <span class="rc-num">{{ loop.index }}</span>
+    <div class="rc-corps">
+      <div class="rc-titre">{{ r.titre }}</div>
+      {% if r.detail %}<div class="rc-detail">{{ r.detail }}</div>{% endif %}
+    </div>
+    {% if r.repere %}<span class="rc-repere">{{ r.repere }}</span>{% endif %}
+  </div>
+  {% else %}
+  <div class="rc-paire interactive-card reveal-item">
+    <div class="rc-carte rc-constat"><div class="rc-detail">{{ r.titre }}</div></div>
+    <span class="rc-fleche" aria-hidden="true">→</span>
+    <div class="rc-carte rc-action">
+      <div class="rc-titre">{{ r.detail }}</div>
+      {% if r.repere %}<span class="rc-repere">{{ r.repere }}</span>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+  {% endfor %}
+</div>
+{% endif %}
