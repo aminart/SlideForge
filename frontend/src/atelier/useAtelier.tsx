@@ -234,9 +234,10 @@ export function useAtelier(props: AtelierProps) {
   const [apparenceOuverte, setApparenceOuverte] = React.useState(false);
   const [menuExportOuvert, setMenuExportOuvert] = React.useState(false);
   const [menuCarteOuvertUid, setMenuCarteOuvertUid] = React.useState<string | null>(null);
+  // Notes visibles par défaut ; le bouton « Notes » les masque pour toutes les slides à la fois
+  const [notesVisibles, setNotesVisibles] = React.useState(true);
 
   // États par slide indexés par _uid (ne se décalent jamais lors d'un réordonnancement)
-  const [notesOuvertes, setNotesOuvertes] = React.useState<Record<string, boolean>>({});
   const [diagrammeOuvert, setDiagrammeOuvert] = React.useState<Record<string, boolean>>({});
   const [donneesOuvertes, setDonneesOuvertes] = React.useState<Record<string, boolean>>({});
   const [customSvgOuvert, setCustomSvgOuvert] = React.useState<Record<string, boolean>>({});
@@ -254,6 +255,8 @@ export function useAtelier(props: AtelierProps) {
   // Présentation plein écran (HTML autonome rendu par le serveur)
   const [htmlDeck, setHtmlDeck] = React.useState<string>("");
   const [presentationOuverte, setPresentationOuverte] = React.useState(false);
+  // Aperçu d'une slide : la même présentation, ouverte directement sur cette slide (numéro dans le rendu, dès 1)
+  const [apercuSlide, setApercuSlide] = React.useState<number | null>(null);
   const pleinEcranDemandeRef = React.useRef(false);
 
   // États réseau, annulation (AbortController) & feedback/Undo toast
@@ -466,7 +469,6 @@ export function useAtelier(props: AtelierProps) {
       setPileUndo([]);
       setPileRedo([]);
       setSlideActiveUid(board.slides[0]?._uid ?? null);
-      setNotesOuvertes({});
       setDiagrammeOuvert({});
       setDonneesOuvertes({});
       setCustomSvgOuvert({});
@@ -1159,7 +1161,6 @@ export function useAtelier(props: AtelierProps) {
     setExtractionInfo(null);
     setGalerieImages(Array.isArray(entry.gallery) ? entry.gallery : []);
     setSlideActiveUid(board.slides[0]?._uid ?? null);
-    setNotesOuvertes({});
     setDiagrammeOuvert({});
     setDonneesOuvertes({});
     setCustomSvgOuvert({});
@@ -1174,6 +1175,7 @@ export function useAtelier(props: AtelierProps) {
     naviguer("studio");
     if (mode === "presenter") {
       // Rend directement avec les paramètres de l'entrée chargée
+      setApercuSlide(null);
       setPresentationOuverte(true);
       void (async () => {
         setRenduEnCours(true);
@@ -1236,7 +1238,7 @@ export function useAtelier(props: AtelierProps) {
     window.scrollTo(0, 0);
   }, [page]);
 
-  const presenter = () => {
+  const ouvrirPleinEcran = (numeroApercu: number | null) => {
     if (!storyboard) return;
     // Le plein écran doit être demandé pendant le clic, avant le rendu
     const racine = document.documentElement;
@@ -1246,8 +1248,15 @@ export function useAtelier(props: AtelierProps) {
         pleinEcranDemandeRef.current = false;
       });
     }
+    setApercuSlide(numeroApercu);
     setPresentationOuverte(true);
     if (!htmlDeck || htmlObsolete) void rendreHtml(storyboard, { presenter: true });
+  };
+  const presenter = () => ouvrirPleinEcran(null);
+  const apercevoirSlide = () => {
+    // Le rendu place toujours les annexes après les slides principales
+    const rang = [...slidesPrincipales, ...slidesAnnexes].findIndex((s) => s._uid === slideActive?._uid);
+    ouvrirPleinEcran(Math.max(0, rang) + 1);
   };
 
   // Échap (sortie du plein écran) referme la présentation
@@ -1520,8 +1529,8 @@ export function useAtelier(props: AtelierProps) {
     setMenuExportOuvert,
     menuCarteOuvertUid,
     setMenuCarteOuvertUid,
-    notesOuvertes,
-    setNotesOuvertes,
+    notesVisibles,
+    setNotesVisibles,
     diagrammeOuvert,
     setDiagrammeOuvert,
     donneesOuvertes,
@@ -1592,6 +1601,8 @@ export function useAtelier(props: AtelierProps) {
     fermerPresentationOuverte,
     fermerPresentation,
     presenter,
+    apercevoirSlide,
+    apercuSlide,
     sauvegarderDansHistoriqueRef,
     ignorerAutoSauvegardeRef,
     slideActiveIdx,

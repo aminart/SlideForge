@@ -13,6 +13,7 @@ export const AtelierSlideForge: React.FC<{ a: Atelier }> = ({ a }) => {
     storyboard,
     htmlDeck,
     presentationOuverte,
+    apercuSlide,
     renduEnCours,
     inputDocumentRef,
     inputProjetRef,
@@ -55,24 +56,31 @@ export const AtelierSlideForge: React.FC<{ a: Atelier }> = ({ a }) => {
 
       {/* ==================== PRÉSENTATION PLEIN ÉCRAN ==================== */}
       {presentationOuverte && (
-        <div role="dialog" aria-modal="true" aria-label={t.ui.presentationAria} className="fixed inset-0 z-50 bg-black">
+        <div role="dialog" aria-modal="true" aria-label={apercuSlide ? t.ui.previewAria : t.ui.presentationAria} className="fixed inset-0 z-50 bg-black">
           {htmlDeck && !renduEnCours ? (
             <iframe
               title={storyboard?.title ?? t.step3.iframeDefaultTitle}
+              // Lu par deck.html (window.name) pour s'ouvrir sur la slide à apercevoir
+              name={apercuSlide ? `slideforge-slide-${apercuSlide}` : undefined}
               srcDoc={htmlDeck}
               className="h-full w-full border-0"
               allowFullScreen
-              onLoad={(e) => e.currentTarget.contentWindow?.focus()}
+              onLoad={(e) => {
+                const fenetre = e.currentTarget.contentWindow;
+                fenetre?.focus();
+                // Si le navigateur a refusé le plein écran, Échap n'arrive qu'à l'iframe
+                if (apercuSlide) fenetre?.addEventListener("keydown", (ev) => ev.key === "Escape" && fermerPresentation());
+              }}
             />
           ) : (
-            <div className="flex h-full items-center justify-center text-sm text-white/80">{t.ui.preparing}</div>
+            <div className="flex h-full items-center justify-center text-sm text-white/80">{apercuSlide ? t.ui.preparingPreview : t.ui.preparing}</div>
           )}
           <button
             type="button"
             onClick={fermerPresentation}
             className="absolute left-4 top-4 min-h-[40px] rounded-lg border border-white/30 bg-black/50 px-3.5 text-sm font-medium text-white opacity-60 transition-opacity hover:opacity-100 focus-visible:opacity-100"
           >
-            {t.ui.exitPresentation}
+            {apercuSlide ? t.ui.exitPreview : t.ui.exitPresentation}
           </button>
         </div>
       )}

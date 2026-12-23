@@ -1,5 +1,5 @@
 import React from "react";
-import { ApercuPalette, ChampImage, Icone, MenuActions, MessagesAtelier } from "./Petits";
+import { ChampNotes, ApercuPalette, ChampImage, Icone, MenuActions, MessagesAtelier } from "./Petits";
 import { EditeurCustomVisual, EditeurChartData, EditeurDiagramme, EditeurTableau, PanneauReformulation } from "./Editeurs";
 import { PanneauExplications } from "./PanneauExplications";
 import { chiffresDeLaSlide } from "../explications";
@@ -59,8 +59,8 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
     setMenuExportOuvert,
     menuCarteOuvertUid,
     setMenuCarteOuvertUid,
-    notesOuvertes,
-    setNotesOuvertes,
+    notesVisibles,
+    setNotesVisibles,
     diagrammeOuvert,
     setDiagrammeOuvert,
     donneesOuvertes,
@@ -93,6 +93,7 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
     supprimerSlide,
     ajouterSlide,
     presenter,
+    apercevoirSlide,
     slideActiveIdx,
     slideActive,
     apercuHtml,
@@ -349,6 +350,16 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
 
               <button
                 type="button"
+                className="nn-btn nn-btn-secondary"
+                disabled={renduEnCours}
+                title={t.ui.previewTitle}
+                onClick={apercevoirSlide}
+              >
+                <Icone nom="pleinEcran" taille={16} />
+                {t.ui.preview}
+              </button>
+              <button
+                type="button"
                 aria-expanded={visuelsOuverts}
                 className={`nn-btn ${visuelsOuverts ? "nn-btn-soft" : "nn-btn-secondary"}`}
                 onClick={() => setVisuelsOuverts((v) => !v)}
@@ -414,9 +425,9 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
               </button>
               <button
                 type="button"
-                aria-expanded={Boolean(notesOuvertes[slideActive._uid])}
-                className={`nn-btn ${notesOuvertes[slideActive._uid] ? "nn-btn-soft" : "nn-btn-secondary"}`}
-                onClick={() => setNotesOuvertes((prev) => ({ ...prev, [slideActive._uid]: !prev[slideActive._uid] }))}
+                aria-expanded={notesVisibles}
+                className={`nn-btn ${notesVisibles ? "nn-btn-soft" : "nn-btn-secondary"}`}
+                onClick={() => setNotesVisibles((v) => !v)}
               >
                 {t.step2.btnNotes}
               </button>
@@ -576,16 +587,16 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
               />
             )}
 
-            {notesOuvertes[slideActive._uid] && (
+            {notesVisibles && (
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="notes-slide" className="text-[13px] font-medium text-ink-muted">
                   {t.ui.notesLabel(formaterDuree(estimerSecondesSlide(slideActive)))}
                 </label>
-                <textarea
+                <ChampNotes
                   id="notes-slide"
-                  className="nn-input min-h-[96px] py-2 text-sm"
+                  placeholder={t.ui.notesPh}
                   value={slideActive.speaker_notes}
-                  onChange={(e) => modifierSlideParUid(slideActive._uid, { speaker_notes: e.target.value }, false)}
+                  onChange={(v) => modifierSlideParUid(slideActive._uid, { speaker_notes: v }, false)}
                 />
               </div>
             )}

@@ -44,7 +44,8 @@ export type NomIcone =
   | "lecture"
   | "fichier"
   | "points"
-  | "fermer";
+  | "fermer"
+  | "pleinEcran";
 
 export const Icone: React.FC<{ nom: NomIcone; taille?: number }> = ({ nom, taille = 18 }) => {
   const traits: Record<NomIcone, React.ReactNode> = {
@@ -85,6 +86,7 @@ export const Icone: React.FC<{ nom: NomIcone; taille?: number }> = ({ nom, taill
       </>
     ),
     fermer: <path d="M18 6L6 18M6 6l12 12" />,
+    pleinEcran: <path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5" />,
   };
   return (
     <svg
@@ -232,6 +234,30 @@ export const ChampImage: React.FC<{
           <Icone nom="fermer" taille={16} />
         </button>
       )}
+    </div>
+  );
+};
+
+/** Champ de notes toujours aussi haut que son texte : le calque invisible donne sa hauteur à la grille. */
+export const ChampNotes: React.FC<{
+  id: string;
+  value: string;
+  placeholder: string;
+  onChange: (valeur: string) => void;
+}> = ({ id, value, placeholder, onChange }) => {
+  const forme = "nn-input col-start-1 row-start-1 h-auto min-h-[160px] w-full px-4 py-3 text-base leading-relaxed";
+  return (
+    <div className="grid">
+      <div aria-hidden="true" className={`${forme} pointer-events-none invisible block whitespace-pre-wrap break-words`}>
+        {`${value}\n`}
+      </div>
+      <textarea
+        id={id}
+        className={`${forme} resize-none overflow-hidden`}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
     </div>
   );
 };
