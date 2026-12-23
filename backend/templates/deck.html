@@ -512,6 +512,7 @@
       .versus-card,
       .gd-panneau,
       .gd-carte,
+      .rc-carte,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -530,6 +531,7 @@
       .versus-card,
       .gd-panneau,
       .gd-carte,
+      .rc-carte,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -554,6 +556,7 @@
       .versus-card,
       .gd-panneau,
       .gd-carte,
+      .rc-carte,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -577,6 +580,7 @@
       .versus-card,
       .gd-panneau,
       .gd-carte,
+      .rc-carte,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -595,6 +599,7 @@
       .versus-card,
       .gd-panneau,
       .gd-carte,
+      .rc-carte,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -612,6 +617,7 @@
       .versus-card,
       .gd-panneau,
       .gd-carte,
+      .rc-carte,
       .custom-svg-wrap,
       .visual-frame
     ) {
@@ -1666,6 +1672,9 @@
 
     /* ==================== Slides de données (feuille partagée avec le studio) ==================== */
     {% include "graphiques_donnees.css" %}
+
+    /* ==================== Recommandations (feuille partagée avec le studio) ==================== */
+    {% include "recommandations.css" %}
   </style>
 </head>
 <body
@@ -2029,6 +2038,9 @@
 
           {% elif slide.layout in ["kpi_grid", "dual_line", "waterfall", "funnel", "scatter_plot", "stacked_columns", "heatmap"] %}
             {% include "graphiques_donnees.html" %}
+
+          {% elif slide.layout in ["recommendations", "key_recommendation", "finding_action"] %}
+            {% include "recommandations.html" %}
 
           {% elif slide.layout == "custom_visual" %}
             {% if slide.kicker %}<div class="kicker" data-morph-role="kicker">{{ slide.kicker }}</div>{% endif %}
@@ -3207,14 +3219,15 @@
       const FIT_TITRES = ".headline, .quote-body, .stat-figure";
       const FIT_TEXTES = ".kicker, .hero-meta-item, .stat-note, .contrast-label, .contrast-text, .pillar-title, .pillar-desc, " +
         ".timeline-label, .timeline-text, .split-list li, .takeaway-pill, .bleed-caption, .quote-author, .donut-points li, .scale-bar-label, " +
-        ".column-label, .versus-label, .versus-value, .share-label, .compare-table th, .compare-table td, .gd-texte, .gd-kpi-valeur, .gd-legende";
+        ".column-label, .versus-label, .versus-value, .share-label, .compare-table th, .compare-table td, .gd-texte, .gd-kpi-valeur, .gd-legende, " +
+        ".rc-titre, .rc-detail, .rc-repere";
       // Titres : seul un mot trop large compte (les jambages dépassent toujours un peu en hauteur).
       const FIT_LIGNES = ".headline, .quote-body, .stat-figure";
-      const FIT_BOITES = ".interactive-card, .split-copy, .donut-copy";
+      const FIT_BOITES = ".interactive-card, .split-copy, .donut-copy, .rc-carte";
 
       // Zone sûre : le texte peut mordre sur la moitié des marges de la slide, jamais au-delà.
       const FIT_ZONE = FIT_TITRES + ", " + FIT_TEXTES + ", .split-list, .donut-points, .scale-bar-row, .timeline-card, " +
-        ".pillar-card, .contrast-card, .takeaway-pills, .spark-panel, .diagram-stage, .custom-svg-wrap, .gd";
+        ".pillar-card, .contrast-card, .takeaway-pills, .spark-panel, .diagram-stage, .custom-svg-wrap, .gd, .rc";
 
       function horsZoneSure(node) {
         const cadre = node.getBoundingClientRect();

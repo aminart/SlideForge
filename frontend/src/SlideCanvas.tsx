@@ -4,6 +4,8 @@ import { useLang } from "./i18n";
 import { GraphiqueComparaison, LAYOUTS_COMPARAISON, PasDeDonnees } from "./GraphiquesComparaison";
 import { GraphiqueDonnees, LAYOUTS_DONNEES } from "./GraphiquesDonnees";
 import { CLE_STAT, cleDonnee, proprietesChiffre } from "./explications";
+import { AutoText } from "./AutoText";
+import { estRecommandation, Recommandations } from "./Recommandations";
 import { ajusterTexteSlide } from "./ajusterTexte";
 import { renderMermaidToSvg } from "./mermaidSvg";
 import { CalqueVisuels, classesVisuels, lireImage, reservesVisuels, type Visuel } from "./Visuels";
@@ -32,7 +34,10 @@ export type SlideLayout =
   | "funnel"
   | "scatter_plot"
   | "stacked_columns"
-  | "heatmap";
+  | "heatmap"
+  | "recommendations"
+  | "key_recommendation"
+  | "finding_action";
 
 export type SlideTheme = "dark" | "light";
 export type DeckStyle = "midnight" | "editorial" | "emerald" | "cyber" | "monochrome" | "corporate";
@@ -188,43 +193,6 @@ const splitPair = (texte: string, labelParDefaut: string): [string, string] => {
 };
 
 const joinPair = (label: string, corps: string): string => (label.trim() ? `${label} : ${corps}` : corps);
-
-const AutoText: React.FC<{
-  value: string;
-  placeholder?: string;
-  className?: string;
-  ariaLabel: string;
-  readOnly?: boolean;
-  style?: React.CSSProperties;
-  onChange: (val: string) => void;
-}> = ({ value, placeholder, className = "", ariaLabel, readOnly = false, style, onChange }) => {
-  const ref = React.useRef<HTMLTextAreaElement | null>(null);
-
-  React.useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "0px";
-    el.style.height = `${Math.max(el.scrollHeight, 24)}px`;
-  }, [value]);
-
-  if (readOnly) {
-    return <span className={className}>{value || placeholder || ""}</span>;
-  }
-
-  return (
-    <textarea
-      ref={ref}
-      rows={1}
-      aria-label={ariaLabel}
-      className={`sf-edit ${className}`}
-      style={style}
-      value={value}
-      placeholder={placeholder}
-      onClick={(e) => e.stopPropagation()}
-      onChange={(e) => onChange(e.target.value)}
-    />
-  );
-};
 
 export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   slide,
@@ -1314,6 +1282,28 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               />
               <GraphiqueDonnees slide={slide} propsChiffre={propsChiffre} />
             </>
+          )}
+
+          {/* ==================== 25 à 27. Recommandations ==================== */}
+          {estRecommandation(slide.layout) && (
+            <Recommandations
+              slide={slide}
+              editable={editable}
+              onItems={(body_items) => update({ body_items })}
+              entete={
+                <>
+                  {renderKicker()}
+                  <AutoText
+                    className="sf-headline"
+                    ariaLabel={t.recommendations.headlinePh}
+                    value={slide.headline}
+                    placeholder={t.recommendations.headlinePh}
+                    readOnly={!editable}
+                    onChange={(v) => update({ headline: v })}
+                  />
+                </>
+              }
+            />
           )}
 
           {/* ==================== 13. custom_visual ==================== */}

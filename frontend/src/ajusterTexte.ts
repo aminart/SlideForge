@@ -8,14 +8,15 @@ const TITRES = ".sf-headline, .sf-quote-body, .sf-stat-figure";
 const TEXTES =
   ".sf-kicker-wrap, .sf-hero-meta-item, .sf-stat-note, .sf-contrast-label, .sf-contrast-text, .sf-pillar-title, " +
   ".sf-pillar-desc, .sf-timeline-label, .sf-timeline-text, .sf-split-item, .sf-takeaway-pill, .sf-bleed-caption, " +
-  ".sf-quote-author, .sf-bar-label, .sf-bar-value, .gd-texte, .gd-kpi-valeur, .gd-legende";
+  ".sf-quote-author, .sf-bar-label, .sf-bar-value, .gd-texte, .gd-kpi-valeur, .gd-legende, .rc-titre, " +
+  ".rc-detail, .rc-repere";
 // Un titre ou un chiffre sur une ligne : seul un mot trop large compte (les jambages dépassent toujours un peu).
 const LIGNES = ".sf-headline, .sf-quote-body, .sf-stat-figure";
-const BOITES = ".sf-contrast-card, .sf-pillar-card, .sf-timeline-card, .sf-split-copy, .sf-donut-copy, .gd-carte";
+const BOITES = ".sf-contrast-card, .sf-pillar-card, .sf-timeline-card, .sf-split-copy, .sf-donut-copy, .gd-carte, .rc-carte";
 // Le texte peut mordre sur la moitié des marges de la slide, jamais au-delà.
 const ZONE =
   `${TITRES}, ${TEXTES}, .sf-split-list, .sf-bar-row, .sf-timeline-card, .sf-pillar-card, .sf-contrast-card, ` +
-  ".sf-takeaway-pills, .sf-spark-panel, .sf-diagram-stage, .sf-custom-svg-wrap, .gd";
+  ".sf-takeaway-pills, .sf-spark-panel, .sf-diagram-stage, .sf-custom-svg-wrap, .gd, .rc";
 
 // [texte courant, titres] : d'abord les titres (jusqu'à 70 %), puis le texte, puis encore les titres (55 %).
 const ETAPES: ReadonlyArray<readonly [number, number]> = [

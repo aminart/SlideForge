@@ -9,6 +9,9 @@
   s'y prête ; dans le studio, elles sont dans le choix de mise en page, rangé en « Des chiffres à comparer » et « Des
   évolutions et des répartitions ». Comme pour les autres graphiques, un chiffre absent du document est retiré et chaque
   chiffre peut recevoir son explication.
+- Trois mises en page pour des recommandations en texte : une liste argumentée (action, raison, priorité ou délai), une
+  recommandation clé avec ses raisons, et des constats face aux actions proposées. L'IA les utilise quand le document
+  recommande quelque chose ; ces slides peuvent porter jusqu'à 60 mots.
 
 ### Corrigé
 

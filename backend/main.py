@@ -32,6 +32,7 @@ import graphiques
 import import_html
 import polices
 import qualite
+import recommandations
 import studiodock_ia
 from app_info import APP_ID, APP_NAME, VERSION, dossier_interface
 
@@ -196,6 +197,9 @@ SlideLayout = Literal[
     "scatter_plot",
     "stacked_columns",
     "heatmap",
+    "recommendations",
+    "key_recommendation",
+    "finding_action",
 ]
 SlideTheme = Literal["dark", "light"]
 DeckStyle = Literal["midnight", "editorial", "emerald", "cyber", "monochrome", "corporate"]
@@ -291,6 +295,9 @@ LAYOUTS_ORDRE: tuple[SlideLayout, ...] = (
     "scatter_plot",
     "stacked_columns",
     "heatmap",
+    "recommendations",
+    "key_recommendation",
+    "finding_action",
 )
 LAYOUTS_VALIDES = set(LAYOUTS_ORDRE)
 ACTES = ("situation", "tension", "resolution", "conclusion")
@@ -1080,7 +1087,7 @@ PROMPT_SYSTEME_ANTIPPT = """Tu es SlideForge, directeur de création spécialis�
 
 RÈGLES STRICTES "ANTI-POWERPOINT" :
 1. 1 slide = 1 idée forte et mémorable. Jamais de mur de texte, jamais de listes à puces verbeuses.
-2. Maximum 15 à 20 mots visibles au total sur chaque slide (kicker + headline + body_items + stat).
+2. Maximum 15 à 20 mots visibles au total sur chaque slide (kicker + headline + body_items + stat). Exception : les slides de recommandations (`recommendations`, `key_recommendation`, `finding_action`) vont jusqu'à 60 mots, car leurs arguments se lisent.
    - `kicker` : 1 à 3 mots (catégorie ou repère).
    - `headline` : 3 à 9 mots maximum. Hors ouverture et citation, c'est une AFFIRMATION (sujet + verbe) qui dit ce que l'audience doit retenir, jamais un simple intitulé de sujet (« Résultats 2025 » ✗ → « Nos ventes ont doublé en 2025 » ✓).
    - `body_items` : ultra-courts (2 à 7 mots par entrée), pas de phrases longues.
@@ -1090,7 +1097,7 @@ RÈGLES STRICTES "ANTI-POWERPOINT" :
 5. Structure narrative :
    - Slide 1 : obligatoirement `hero_title` (titre d'ouverture mémorable).
    - Dernière slide : obligatoirement `takeaway` (message final ou appel à l'action).
-   - Utilise un large éventail parmi les 24 layouts autorisés :
+   - Utilise un large éventail parmi les 27 layouts autorisés :
      * `hero_title` : ouverture (`headline` = titre, `body_items` = 0 à 2 repères courts ex. contexte/sous-titre).
      * `big_stat` : chiffre clé monumental (`stat` = ex. "78 %", "3,4×", "-42 %" ; `headline` = sens du chiffre ; `body_items` = 0 à 1 courte source).
      * `contrast` : opposition avant/après ou problème/solution (`body_items` = EXACTEMENT 2 items au format "Label : idée courte", ex. "Avant : Processus manuel lent", "Après : Décision en temps réel").
@@ -1100,6 +1107,9 @@ RÈGLES STRICTES "ANTI-POWERPOINT" :
      * `timeline` : progression ou feuille de route (`body_items` = 3 à 4 étapes au format "Jalon : action courte").
      * `quote` : citation ou conviction forte (`headline` = la citation sans guillemets superflus ; `body_items` = 1 item avec l'auteur ou la source).
      * `takeaway` : synthèse finale mémorable (`headline` = l'idée à retenir ; `body_items` = 1 à 3 actions ou points clés courts).
+     * `recommendations` : liste de recommandations argumentées — À UTILISER quand le document recommande ou préconise plusieurs actions (`body_items` = 2 à 5 items au format "Action à mener : pourquoi, en une phrase | Repère" ; l'action commence par un verbe ; le repère, facultatif, est une priorité, un délai ou un responsable ÉCRIT dans le document, en 1 à 3 mots).
+     * `key_recommendation` : UNE recommandation majeure et ses raisons (`headline` = la recommandation, avec un verbe d'action ; `body_items` = 2 à 4 raisons au format "Raison courte : précision en une phrase").
+     * `finding_action` : ce qu'on constate et ce qu'on recommande en réponse, face à face (`body_items` = 2 à 4 items au format "Constat → Action recommandée | Repère", repère facultatif comme ci-dessus).
      * `scale_bars` : comparaison chiffrée en barres horizontales animées — À UTILISER DÈS QUE le document compare 3 à 5 valeurs, options, budgets ou performances (`chart_data` OBLIGATOIRE : liste d'objets `{"label", "value", "display_value", "highlight"}`, mets `"highlight": true` sur la barre clé).
      * `donut_metric` : jauge circulaire SVG animée — À UTILISER DÈS QUE le document met en avant un pourcentage clé, un taux d'adoption ou une part de marché entre 0 et 100 (`target_percent` OBLIGATOIRE entre 0 et 100, `stat` ex. "78 %", `headline` court, `body_items` = 0 à 2 repères courts).
      * `sparkline_trend` : courbe d'évolution SVG tracée de gauche à droite — À UTILISER DÈS QUE le document montre une progression, une tendance ou une évolution temporelle sur 4 à 7 périodes (`chart_data` OBLIGATOIRE dans l'ordre chronologique avec `label` ex. "2022", "T1", `value`, `display_value` ex. "1,4 M€", `highlight: true` sur le point culminant ou final).
@@ -1126,6 +1136,7 @@ RÈGLES STRICTES "ANTI-POWERPOINT" :
    - Si le document ne donne pas les données d'un graphique, n'utilise pas `scale_bars`, `column_chart`, `versus`, `stacked_share`, `sparkline_trend`, `donut_metric`, `comparison_table`, `kpi_grid`, `dual_line`, `waterfall`, `funnel`, `scatter_plot`, `stacked_columns`, `heatmap` ni `big_stat` pour ce propos : choisis un layout textuel.
    - Un graphique ne montre QUE des valeurs écrites dans le document : pas de valeur estimée, interpolée, complétée « pour l'exemple » ou calculée (pas de total, de moyenne ni d'écart que le document ne donne pas). Une valeur que le système ne retrouve pas dans le document est retirée du graphique.
    - Choix du graphique : comparer des catégories → `scale_bars` (libellés longs) ou `column_chart` (libellés courts, ou deux séries) ; deux chiffres face à face → `versus` ; parts d'un tout → `stacked_share` ou `donut_metric` (une seule part) ; évolution dans le temps → `sparkline_trend` ; options sur plusieurs critères → `comparison_table` ; plusieurs indicateurs clés → `kpi_grid` ; deux évolutions à comparer → `dual_line` ; passage d'un total à un autre → `waterfall` ; étapes qui se réduisent → `funnel` ; deux mesures par élément → `scatter_plot` ; composition qui évolue → `stacked_columns` ; grille de chiffres → `heatmap`.
+   - Une recommandation vient du document ou découle directement de ce qu'il dit : n'en invente pas, et n'invente ni priorité, ni délai, ni responsable.
    - Pas de chiffre ne veut pas dire pas de risque : n'invente ni citation, ni auteur, ni nom de personne, d'entreprise, de produit ou de lieu. Une slide `quote` reprend une phrase réellement présente dans le document (raccourcie au besoin, jamais réécrite) et son auteur tel qu'il y est nommé ; sinon, choisis un autre layout.
    - Pour chaque slide principale (sauf l'ouverture), recopie dans `source_excerpt` le passage du document qui la justifie, MOT POUR MOT et dans la langue du document (40 mots au plus, sans le reformuler ni le traduire). Pour une citation traduite, c'est la phrase originale.
 9. Plan narratif :
@@ -1138,7 +1149,7 @@ Réponds UNIQUEMENT avec un objet JSON valide (sans texte avant ni après, sans 
   "subtitle": "Sous-titre court (optionnel)",
   "slides": [
     {
-      "layout": "hero_title | big_stat | contrast | three_pillars | split_visual | full_bleed_image | timeline | quote | takeaway | scale_bars | donut_metric | sparkline_trend | custom_visual | column_chart | versus | stacked_share | comparison_table | kpi_grid | dual_line | waterfall | funnel | scatter_plot | stacked_columns | heatmap",
+      "layout": "hero_title | big_stat | contrast | three_pillars | split_visual | full_bleed_image | timeline | quote | takeaway | scale_bars | donut_metric | sparkline_trend | custom_visual | column_chart | versus | stacked_share | comparison_table | kpi_grid | dual_line | waterfall | funnel | scatter_plot | stacked_columns | heatmap | recommendations | key_recommendation | finding_action",
       "theme": "dark | light",
       "act": "situation | tension | resolution | conclusion",
       "kicker": "Repère court",
@@ -1174,7 +1185,7 @@ PROMPT_PLAN_NARRATIF = """Tu es SlideForge, scénariste de présentations orales
    - `headline` : une AFFIRMATION complète de 3 à 9 mots (sujet + verbe) qui dit ce qu'il faut retenir, jamais un intitulé de sujet. Lus à la suite, les titres doivent raconter toute l'histoire à eux seuls.
    - `purpose` : le rôle de la slide dans l'histoire, en quelques mots.
    - `evidence` : les faits et chiffres EXACTS du document qui prouvent l'affirmation, recopiés tels quels (ou une chaîne vide s'il n'y en a pas). N'invente aucun chiffre.
-   - `layout` : le layout le plus parlant parmi hero_title, big_stat, contrast, three_pillars, split_visual, full_bleed_image, timeline, quote, takeaway, scale_bars, column_chart, versus, stacked_share, comparison_table, donut_metric, sparkline_trend, kpi_grid, dual_line, waterfall, funnel, scatter_plot, stacked_columns, heatmap, custom_visual (les layouts chiffrés et le tableau comparatif seulement si `evidence` contient toutes leurs données). Dès que le document compare des chiffres, des options ou des périodes, montre-le avec un graphique plutôt qu'en texte.
+   - `layout` : le layout le plus parlant parmi hero_title, big_stat, contrast, three_pillars, split_visual, full_bleed_image, timeline, quote, takeaway, recommendations, key_recommendation, finding_action, scale_bars, column_chart, versus, stacked_share, comparison_table, donut_metric, sparkline_trend, kpi_grid, dual_line, waterfall, funnel, scatter_plot, stacked_columns, heatmap, custom_visual (les layouts chiffrés et le tableau comparatif seulement si `evidence` contient toutes leurs données). Dès que le document compare des chiffres, des options ou des périodes, montre-le avec un graphique plutôt qu'en texte.
    La première slide ouvre (hero_title), la dernière conclut sur l'action attendue (takeaway).
 
 Réponds UNIQUEMENT avec un objet JSON valide :
@@ -1193,8 +1204,8 @@ Pour chaque slide principale, vérifie :
 1. UNE seule idée par slide.
 2. Le `headline` est une affirmation (sujet + verbe) qui dit ce qu'il faut retenir, pas un intitulé de sujet (sauf ouverture `hero_title` et citation `quote`), en 9 mots au plus.
 3. Lus à la suite, les titres racontent l'histoire et servent le message central.
-4. Le layout et le visuel servent le propos (un chiffre fort → big_stat, une comparaison chiffrée → scale_bars ou column_chart, deux chiffres face à face → versus, une répartition → stacked_share, une évolution → sparkline_trend, des options sur plusieurs critères → comparison_table, plusieurs indicateurs → kpi_grid, deux évolutions → dual_line, le passage d'un total à un autre → waterfall, des étapes qui se réduisent → funnel, deux mesures par élément → scatter_plot, une composition qui évolue → stacked_columns, une grille de chiffres → heatmap, une opposition → contrast…), et le format du layout est respecté.
-5. 20 mots visibles au plus (kicker + headline + body_items + stat) ; le reste va dans `speaker_notes`.
+4. Le layout et le visuel servent le propos (un chiffre fort → big_stat, une comparaison chiffrée → scale_bars ou column_chart, deux chiffres face à face → versus, une répartition → stacked_share, une évolution → sparkline_trend, des options sur plusieurs critères → comparison_table, plusieurs indicateurs → kpi_grid, deux évolutions → dual_line, le passage d'un total à un autre → waterfall, des étapes qui se réduisent → funnel, deux mesures par élément → scatter_plot, une composition qui évolue → stacked_columns, une grille de chiffres → heatmap, des actions recommandées → recommendations, une recommandation majeure → key_recommendation, des constats et leurs réponses → finding_action, une opposition → contrast…), et le format du layout est respecté.
+5. 20 mots visibles au plus (kicker + headline + body_items + stat), 60 pour `recommendations`, `key_recommendation` et `finding_action` ; le reste va dans `speaker_notes`.
 6. Aucun chiffre absent des faits du document, y compris dans `chart_data`, `compare_value` et `table_data`, ni chiffre calculé (total, écart, %, « 3× ») ou point ajouté pour compléter une série : corrige-le avec le chiffre exact, ou retire-le et change de layout. Quand le document compare des valeurs présentées en texte, propose le graphique qui convient.
 7. Les `speaker_notes` sont naturelles, prêtes à être dites, et alignées avec la slide.
 8. Aucune citation, aucun auteur, aucun nom de personne, d'entreprise, de produit ou de lieu absent du document. Le `source_excerpt` est un passage recopié mot pour mot du document et il justifie bien la slide : sinon, corrige la slide ou remplace le passage par le bon.
@@ -1499,13 +1510,14 @@ PROMPT_REFORMULATION_SLIDE = """Tu es SlideForge, expert en présentations orale
 On te fournit UNE seule slide au format JSON et une consigne de reformulation précise.
 
 RÈGLES :
-- Applique exactement la consigne demandée tout en restant ultra-concis (15 à 20 mots visibles maximum sur la slide).
+- Applique exactement la consigne demandée tout en restant ultra-concis (15 à 20 mots visibles maximum sur la slide, 60 pour les slides de recommandations).
 - Conserve le `layout` et le `theme` d'origine sauf si la consigne demande explicitement de les changer.
 - Respecte le format attendu du layout :
   * `big_stat` : chiffre court dans `stat`, explication courte dans `headline`.
   * `contrast` : 2 items dans `body_items` au format "Label : idée courte".
   * `three_pillars` : 3 items dans `body_items` au format "Titre : micro-précision".
   * `timeline` : 3 à 4 étapes dans `body_items` au format "Jalon : action courte".
+  * `recommendations` : 2 à 5 items "Action : pourquoi | Repère" (repère facultatif). `key_recommendation` : 2 à 4 raisons "Raison : précision". `finding_action` : 2 à 4 items "Constat → Action | Repère".
   * `quote` : citation dans `headline`, auteur/source dans `body_items[0]`.
   * `scale_bars` / `sparkline_trend` / `stacked_share` : garde ou mets à jour `chart_data` (liste `{"label", "value", "display_value", "highlight"}`).
   * `column_chart` : `chart_data` ; pour deux séries, `compare_value` / `compare_display_value` dans chaque élément et `series_labels` (2 noms).
@@ -2514,6 +2526,7 @@ def _preparer_slides_rendu(demande: RenderRequest) -> tuple[list[dict[str, Any]]
             donnees["cumulative_label"] = "Annexe Q&A"
         _enrichir_graphique_slide(donnees)
         _geometrie_comparaisons(donnees)
+        donnees["recommandations"] = recommandations.lignes(donnees)
         donnees["graphique"] = graphiques.geometrie(donnees)
         slides_preparees.append(donnees)
     return slides_preparees, nb_principales, total_secondes_principales

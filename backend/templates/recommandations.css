@@ -1,0 +1,76 @@
+/* Slides de recommandations (recommendations, key_recommendation, finding_action).
+   Une seule feuille pour le studio (importée par frontend/src/Recommandations.tsx) et pour la page exportée. */
+
+:is(.layout-recommendations, .layout-finding_action, .sf-layout-recommendations, .sf-layout-finding_action) { justify-content: flex-start; padding-top: 62px; }
+:is(.layout-recommendations, .layout-finding_action) .headline,
+:is(.sf-layout-recommendations, .sf-layout-finding_action) .sf-headline { font-size: 46px; margin-bottom: 26px; max-width: 1020px; }
+
+.rc { width: 100%; box-sizing: border-box; container-type: inline-size; }
+.rc * { box-sizing: border-box; }
+.rc-liste, .rc-paires, .rc-raisons { display: flex; flex-direction: column; gap: 14px; }
+.rc-carte {
+  position: relative; display: flex; align-items: center; gap: 22px; min-width: 0; padding: 16px 26px;
+  border-radius: 18px; background: var(--s-surface); border: 1px solid var(--s-border);
+}
+.rc-num {
+  flex: none; display: flex; align-items: center; justify-content: center; width: 46px; height: 46px; border-radius: 50%;
+  background: var(--s-accent); color: var(--s-on-accent, #FFFFFF); font-size: 21px; font-weight: 800;
+}
+.rc-corps { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.rc-titre { width: 100%; font-size: 26px; font-weight: 800; line-height: 1.22; color: var(--s-ink); overflow-wrap: anywhere; }
+.rc-detail { width: 100%; font-size: 20px; font-weight: 500; line-height: 1.35; color: var(--s-ink-body, var(--s-ink-muted)); overflow-wrap: anywhere; }
+.rc-repere {
+  flex: none; max-width: 230px; padding: 6px 15px; border-radius: 999px; background: var(--s-pill-bg); border: 1px solid var(--s-pill-border);
+  color: var(--s-accent-ink); font-size: 16px; font-weight: 700; line-height: 1.25; text-align: center; overflow-wrap: anywhere;
+}
+
+/* Peu d'éléments : plus grands, pour remplir la slide ; cinq : plus serrés. */
+.rc-liste:not(:has(> .rc-carte:nth-child(4))) > .rc-carte { min-height: 124px; }
+.rc-liste:not(:has(> .rc-carte:nth-child(4))) .rc-titre { font-size: 31px; }
+.rc-liste:not(:has(> .rc-carte:nth-child(4))) .rc-detail { font-size: 23px; }
+.rc-liste:not(:has(> .rc-carte:nth-child(4))) .rc-repere { font-size: 19px; }
+.rc-liste:has(> .rc-carte:nth-child(5)) { gap: 10px; }
+.rc-liste:has(> .rc-carte:nth-child(5)) > .rc-carte { padding: 9px 24px; }
+
+/* Recommandation clé : la décision à gauche, ses raisons à droite */
+.rc-cle { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; align-items: center; }
+.rc-cle:not(:has(.rc-raisons)) { grid-template-columns: minmax(0, 1fr); }
+.rc-cle-texte { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.rc-cle-texte :is(.headline, .sf-headline) { width: 100%; }
+.rc-cle :is(.headline, .sf-headline) { font-size: 54px; line-height: 1.1; margin-bottom: 24px; }
+.rc-cle .rc-carte { align-items: flex-start; gap: 18px; padding: 18px 24px; }
+.rc-cle .rc-num { width: 32px; height: 32px; font-size: 17px; }
+.rc-cle .rc-titre { font-size: 24px; }
+.rc-cle .rc-detail { font-size: 19px; }
+.rc-cle .rc-repere { margin-top: 6px; }
+
+/* Constats et actions */
+.rc-paire { display: grid; grid-template-columns: minmax(0, 5fr) 40px minmax(0, 7fr); gap: 14px; align-items: stretch; border-radius: 18px; }
+.rc-constat { border: 1.5px dashed color-mix(in srgb, var(--s-ink-muted) 55%, transparent); background: transparent; }
+.rc-action { justify-content: space-between; border-color: var(--s-accent); background: var(--s-accent-soft); }
+.rc-paire .rc-detail { font-size: 21px; }
+.rc-paire .rc-titre { font-size: 24px; flex: 1; }
+.rc-paires:not(:has(> .rc-paire:nth-child(4))) > .rc-paire { min-height: 116px; }
+.rc-paires:not(:has(> .rc-paire:nth-child(4))) .rc-detail { font-size: 24px; }
+.rc-paires:not(:has(> .rc-paire:nth-child(4))) .rc-titre { font-size: 28px; }
+.rc-fleche { align-self: center; text-align: center; font-size: 32px; font-weight: 800; color: var(--s-accent); }
+
+/* Visuel posé à côté : place réduite */
+@container (max-width: 720px) {
+  .rc-carte { padding: 12px 16px; gap: 14px; flex-wrap: wrap; }
+  .rc-corps { flex-basis: 60%; }
+  .rc-num { width: 34px; height: 34px; font-size: 17px; }
+  .rc.rc .rc-carte.rc-carte .rc-titre { font-size: 20px; }
+  .rc.rc .rc-carte.rc-carte .rc-detail { font-size: 17px; }
+  .rc.rc .rc-carte.rc-carte .rc-repere { font-size: 14px; padding: 4px 11px; }
+  .rc-paire { grid-template-columns: minmax(0, 5fr) 24px minmax(0, 6fr); gap: 8px; }
+  .rc-cle-texte { grid-column: 1 / -1; }
+  .rc-raisons { grid-column: 1 / -1; }
+}
+.rc-cle :is(.rc-raisons, .rc-cle-texte) { min-width: 0; }
+:is(.visuel-droite, .visuel-gauche) .rc-cle { gap: 20px; }
+:is(.visuel-droite, .visuel-gauche) .rc-cle :is(.headline, .sf-headline) { font-size: 40px; margin-bottom: 12px; }
+
+/* Studio : la croix se pose sur le coin et l'étiquette garde une largeur stable pendant la saisie. */
+.rc .sf-inline-del { position: absolute; top: -10px; right: -10px; }
+.rc textarea.rc-repere { width: 190px; }

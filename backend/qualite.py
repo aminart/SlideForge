@@ -10,6 +10,7 @@ from functools import lru_cache
 from typing import Any, Iterable
 
 import graphiques
+import recommandations
 
 MOTS_MAX_SLIDE = 20
 MOTS_MAX_TITRE = 9
@@ -33,11 +34,14 @@ _MULTIPLICATEURS = {
 MESSAGES = {
     "fr": {
         "chiffre": "Chiffre à vérifier : « {valeur} » n'apparaît pas dans le document.",
-        "mots": "Slide chargée : {n} mots visibles (20 au plus).",
+        "mots": "Slide chargée : {n} mots visibles ({maxi} au plus).",
         "titre": "Titre long : {n} mots (9 au plus).",
         "contrast": "Le contraste attend exactement 2 éléments « Label : idée ».",
         "three_pillars": "Les trois piliers attendent exactement 3 éléments.",
         "timeline": "La frise attend 3 à 5 étapes.",
+        "recommendations": "La liste attend 2 à 5 recommandations.",
+        "key_recommendation": "La recommandation clé attend 1 à 4 raisons.",
+        "finding_action": "Il faut 2 à 4 constats, chacun avec son action.",
         "scale_bars": "Les barres attendent au moins 2 valeurs.",
         "sparkline_trend": "La courbe attend au moins 2 points.",
         "donut_metric": "La jauge attend un pourcentage.",
@@ -62,11 +66,14 @@ MESSAGES = {
     },
     "en": {
         "chiffre": "Check this figure: “{valeur}” does not appear in the document.",
-        "mots": "Busy slide: {n} visible words (20 at most).",
+        "mots": "Busy slide: {n} visible words ({maxi} at most).",
         "titre": "Long headline: {n} words (9 at most).",
         "contrast": "Contrast expects exactly 2 “Label: idea” items.",
         "three_pillars": "Three pillars expects exactly 3 items.",
         "timeline": "Timeline expects 3 to 5 steps.",
+        "recommendations": "The list expects 2 to 5 recommendations.",
+        "key_recommendation": "The key recommendation expects 1 to 4 reasons.",
+        "finding_action": "2 to 4 findings are expected, each with its action.",
         "scale_bars": "Bars expect at least 2 values.",
         "sparkline_trend": "The trend line expects at least 2 points.",
         "donut_metric": "The gauge expects a percentage.",
@@ -340,6 +347,8 @@ def problemes_structure(slide: dict[str, Any]) -> list[str]:
         return ["three_pillars"]
     if layout == "timeline" and not 3 <= len(items) <= 5:
         return ["timeline"]
+    if layout in recommandations.LAYOUTS and not recommandations.complete(slide):
+        return [layout]
     if layout == "scale_bars" and len(donnees) < 2:
         return ["scale_bars"]
     if layout == "sparkline_trend" and len(donnees) < 2:
@@ -539,8 +548,9 @@ def alertes_slide(
             alertes.append(textes["cascade"])
     if not slide.get("is_appendix"):
         n = mots_visibles(slide)
-        if n > MOTS_MAX_SLIDE:
-            alertes.append(textes["mots"].format(n=n))
+        maxi = recommandations.MOTS_MAX if slide.get("layout") in recommandations.LAYOUTS else MOTS_MAX_SLIDE
+        if n > maxi:
+            alertes.append(textes["mots"].format(n=n, maxi=maxi))
         if slide.get("layout") != "quote":
             n_titre = len((slide.get("headline") or "").split())
             if n_titre > MOTS_MAX_TITRE:
