@@ -47,8 +47,13 @@ function horsZoneSure(slide: HTMLElement): boolean {
   const style = getComputedStyle(slide);
   const haut = cadre.top + (parseFloat(style.paddingTop) || 0) * 0.5 * echelle;
   const bas = cadre.bottom - (parseFloat(style.paddingBottom) || 0) * 0.5 * echelle;
-  const gauche = cadre.left + (parseFloat(style.paddingLeft) || 0) * 0.5 * echelle;
-  const droite = cadre.right - (parseFloat(style.paddingRight) || 0) * 0.5 * echelle;
+  // La place prise par un visuel sur le côté n'est jamais disponible pour le texte.
+  const marge = (padding: string, reserve: string) => {
+    const pris = parseFloat(style.getPropertyValue(reserve)) || 0;
+    return (pris + ((parseFloat(padding) || 0) - pris) * 0.5) * echelle;
+  };
+  const gauche = cadre.left + marge(style.paddingLeft, "--reserve-gauche");
+  const droite = cadre.right - marge(style.paddingRight, "--reserve-droite");
   return Array.from(slide.querySelectorAll<HTMLElement>(ZONE)).some((el) => {
     const r = el.getBoundingClientRect();
     if (!r.width && !r.height) return false;

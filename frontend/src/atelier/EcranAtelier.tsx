@@ -2,10 +2,12 @@ import React from "react";
 import { ApercuPalette, ChampImage, Icone, MenuActions, MessagesAtelier } from "./Petits";
 import { EditeurCustomVisual, EditeurChartData, EditeurDiagramme, EditeurTableau, PanneauReformulation } from "./Editeurs";
 import { ChoixMiseEnPage } from "./ChoixMiseEnPage";
+import { PanneauVisuels, ReglagesVisuel } from "./PanneauVisuels";
 import { LAYOUTS_CHART, STYLES_DECK, TRANSITIONS_DECK, estimerSecondesSlide, formaterDuree } from "../outils";
-import { MIME_IMAGE_GALERIE, SlideCanvas, type DeckTransition } from "../SlideCanvas";
+import { SlideCanvas, type DeckTransition } from "../SlideCanvas";
 import { EditeurThemePersonnalise, SectionThemesPersonnalises } from "./ThemesPersonnalises";
 import { type Atelier } from "./useAtelier";
+import { type Visuel } from "../Visuels";
 
 /** Écran « Atelier » : miniatures, grande slide et réglages. */
 export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
@@ -13,8 +15,13 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
     ia,
     t,
     galerieImages,
-    galerieOuverte,
-    setGalerieOuverte,
+    visuelsOuverts,
+    setVisuelsOuverts,
+    visuelActif,
+    setVisuelActif,
+    ajouterVisuel,
+    ajouterImage,
+    ajouterFichierImage,
     durationMinutes,
     storyboard,
     pileUndo,
@@ -83,7 +90,6 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
     dupliquerSlide,
     supprimerSlide,
     ajouterSlide,
-    appliquerImageGalerie,
     presenter,
     slideActiveIdx,
     slideActive,
@@ -96,6 +102,11 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
     renderMiniature,
   } = a;
   if (!storyboard) return null;
+  const visuels = slideActive?.visuals ?? [];
+  const visuelSelectionne = visuels.find((v) => v.id === visuelActif);
+  const changerVisuels = (suivants: Visuel[], avecHistorique: boolean) => {
+    if (slideActive) modifierSlideParUid(slideActive._uid, { visuals: suivants }, avecHistorique);
+  };
   const themeEnEdition = editeurThemeOuvert ? themeBrouillon : null;
   return (
     <section className="flex flex-col gap-5">
@@ -277,6 +288,10 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
               editable
               onChange={(patch) => modifierSlideParUid(slideActive._uid, patch, false)}
               onError={setErreur}
+              onImageDeposee={ajouterImage}
+              visuelActif={visuelActif}
+              onVisuelActif={setVisuelActif}
+              onVisuels={changerVisuels}
               onOverflowChange={(ov) =>
                 setDebordements((prev) =>
                   prev[slideActive._uid] === ov ? prev : { ...prev, [slideActive._uid]: ov },
@@ -320,16 +335,14 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
 
               <span className="flex-1" />
 
-              {galerieImages.length > 0 && (
-                <button
-                  type="button"
-                  aria-expanded={galerieOuverte}
-                  className={`nn-btn ${galerieOuverte ? "nn-btn-soft" : "nn-btn-secondary"}`}
-                  onClick={() => setGalerieOuverte((v) => !v)}
-                >
-                  {t.ui.images(galerieImages.length)}
-                </button>
-              )}
+              <button
+                type="button"
+                aria-expanded={visuelsOuverts}
+                className={`nn-btn ${visuelsOuverts ? "nn-btn-soft" : "nn-btn-secondary"}`}
+                onClick={() => setVisuelsOuverts((v) => !v)}
+              >
+                {t.visuals.button}
+              </button>
               {slideActive.layout === "custom_visual" && (
                 <button
                   type="button"
@@ -460,29 +473,27 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
               </figure>
             )}
 
-            {galerieOuverte && galerieImages.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <span className="text-[13px] text-ink-subtle">{t.ui.imagesHelp}</span>
-                <div className="flex gap-3 overflow-x-auto pb-1">
-                  {galerieImages.map((img) => (
-                    <button
-                      key={img.id}
-                      type="button"
-                      draggable
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData(MIME_IMAGE_GALERIE, img.data_url);
-                        e.dataTransfer.effectAllowed = "copy";
-                      }}
-                      onClick={() => appliquerImageGalerie(img)}
-                      title={img.name}
-                      aria-label={t.ui.useImage(img.name)}
-                      className="w-[132px] flex-none overflow-hidden rounded-md border border-line bg-surface-2 p-0 transition-colors hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
-                    >
-                      <img src={img.data_url} alt="" className="block aspect-video w-full object-cover" />
-                    </button>
-                  ))}
-                </div>
-              </div>
+            {visuelSelectionne && (
+              <ReglagesVisuel
+                key={visuelSelectionne.id}
+                visuel={visuelSelectionne}
+                onChange={(v, avecHistorique) =>
+                  changerVisuels(visuels.map((autre) => (autre.id === v.id ? v : autre)), avecHistorique)
+                }
+                onRetirer={() => changerVisuels(visuels.filter((v) => v.id !== visuelSelectionne.id), true)}
+                onFermer={() => setVisuelActif(null)}
+                onErreur={setErreur}
+              />
+            )}
+
+            {visuelsOuverts && (
+              <PanneauVisuels
+                galerie={galerieImages}
+                onFichier={(fichier) => void ajouterFichierImage(fichier)}
+                onImage={ajouterImage}
+                onSchema={(code) => ajouterVisuel({ kind: "diagram", code })}
+                onFermer={() => setVisuelsOuverts(false)}
+              />
             )}
 
             {slideActive.layout === "custom_visual" && customSvgOuvert[slideActive._uid] && (
