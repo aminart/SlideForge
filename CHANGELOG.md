@@ -5,6 +5,19 @@
 ### Corrigé
 
 - Chiffre clé en plein écran et dans la page web exportée : le bord droit du dernier chiffre n'est plus coupé.
+### Ajouté
+
+- Bouton « Aperçu » du studio : la slide en cours s'ouvre directement en plein écran, telle qu'en présentation, sans
+  repasser par les précédentes. Échap ramène au studio, sur la même slide.
+
+### Modifié
+
+- Les notes pour l'oral sont visibles par défaut dans le studio, et leur champ s'agrandit tout seul pour montrer tout le
+  texte. Le bouton « Notes » les masque ou les remet pour toutes les slides.
+### Corrigé
+
+- Studio : la barre d'espace fonctionne à nouveau en écrivant dans les slides à trois cartes, avant / après et
+  chronologie. L'espace tapée à la fin d'un titre ou d'un texte était effacée aussitôt.
 
 ## [0.6.0] — 2026-12-23
 

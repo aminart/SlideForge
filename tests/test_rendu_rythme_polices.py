@@ -130,3 +130,9 @@ def test_chiffre_cle_en_degrade_pas_coupe_a_droite():
     regle = html.split(".stat-figure {", 1)[1].split("}", 1)[0]
     assert "letter-spacing: -0.05em" in regle
     assert "padding: 0.1em" in regle
+def test_deck_s_ouvre_sur_la_slide_a_apercevoir():
+    html = client.post(
+        "/api/render", json={"title": "Aperçu", "slides": [{"layout": "takeaway", "theme": "dark", "headline": "x"}]}
+    ).text
+    # Nom donné à l'iframe par le studio (AtelierSlideForge.tsx)
+    assert r"window.name.match(/^slideforge-slide-(\d+)$/)" in html

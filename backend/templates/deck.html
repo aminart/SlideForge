@@ -3619,7 +3619,10 @@
       const hashMatch = window.location.hash.match(/^#slide-(\d+)$/);
       const initial = hashMatch ? parseInt(hashMatch[1], 10) - 1 : 0;
       fitStage();
-      goTo(isNaN(initial) ? 0 : initial, { animateStat: true });
+      // Aperçu d'une slide depuis le studio : l'iframe est nommée d'après la slide, montrée tout de suite en entier.
+      const apercuMatch = window.parent !== window && window.name.match(/^slideforge-slide-(\d+)$/);
+      if (apercuMatch) goTo(parseInt(apercuMatch[1], 10) - 1, { revealAll: true, animateStat: true });
+      else goTo(isNaN(initial) ? 0 : initial, { animateStat: true });
     })();
   </script>
 </body>
