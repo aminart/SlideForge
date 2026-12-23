@@ -179,18 +179,15 @@ const nettoyerSvgClient = (brut: string): string => {
   });
 };
 
+// « Titre : texte » : seule l'espace de chaque côté des deux-points est retirée. Les autres sont gardées, sinon
+// l'espace qu'on vient de taper en fin de champ disparaît avant la lettre suivante.
 const splitPair = (texte: string, labelParDefaut: string): [string, string] => {
   const idx = texte.indexOf(":");
-  if (idx === -1) return [labelParDefaut, texte.trim()];
-  return [texte.slice(0, idx).trim(), texte.slice(idx + 1).trim()];
+  if (idx === -1) return [labelParDefaut, texte];
+  return [texte.slice(0, idx).replace(/\s$/, ""), texte.slice(idx + 1).replace(/^\s/, "")];
 };
 
-const joinPair = (label: string, corps: string): string => {
-  const l = label.trim();
-  const c = corps.trim();
-  if (!l) return c;
-  return `${l} : ${c}`;
-};
+const joinPair = (label: string, corps: string): string => (label.trim() ? `${label} : ${corps}` : corps);
 
 const AutoText: React.FC<{
   value: string;
