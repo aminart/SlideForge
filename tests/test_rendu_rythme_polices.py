@@ -121,3 +121,12 @@ def test_deck_rejoue_l_apercu_sur_demande_et_garde_son_echelle():
     assert "body.is-apercu .hud" in html
     # La scène 16:9 ne doit pas être rétrécie par le flex dans une fenêtre étroite.
     assert "flex: none;\n      width: var(--stage-w);" in html
+
+
+def test_chiffre_cle_en_degrade_pas_coupe_a_droite():
+    """Le dégradé s'arrête au bord du bloc : sans marge intérieure, le dernier chiffre est rogné."""
+    slides = [{"layout": "big_stat", "theme": "dark", "headline": "Clients", "stat": "2 000"}]
+    html = client.post("/api/render", json={"title": "Chiffre", "slides": slides}).text
+    regle = html.split(".stat-figure {", 1)[1].split("}", 1)[0]
+    assert "letter-spacing: -0.05em" in regle
+    assert "padding: 0.1em" in regle
