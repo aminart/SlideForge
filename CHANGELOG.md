@@ -2,6 +2,8 @@
 
 ## [Non publié]
 
+## [0.7.0] — 2026-12-23
+
 ### Ajouté
 
 - Sept mises en page pour présenter des données : tableau de bord (2 à 6 indicateurs), courbes comparées, cascade (d'un
