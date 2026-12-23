@@ -1911,3 +1911,40 @@ textarea.sf-edit {
   background: var(--s-surface-strong);
   color: var(--s-ink-muted);
 }
+
+/* ==================== Chiffres expliqués (clic : pourquoi ce chiffre ?) ==================== */
+[data-explique] :is(.sf-bar-value, .sf-column-value, .sf-versus-value, .sf-share-value, .sf-spark-val, .sf-donut-stat, .sf-cell-text, .sf-cell-yes, .sf-cell-no),
+.sf-stat-figure.sf-explique {
+  text-decoration: underline dotted var(--s-accent);
+  text-decoration-thickness: min(0.09em, 4px);
+  text-underline-offset: 0.18em;
+}
+
+.sf-slide :is([role="button"], td[tabindex]):is(.sf-bar-row, .sf-column-group, .sf-versus-card, .sf-share-item, g, td) {
+  cursor: pointer;
+}
+
+.sf-slide :is(.sf-bar-row, .sf-column-group, .sf-versus-card, .sf-share-item, td)[tabindex]:is(:hover, :focus-visible) {
+  outline: 2px dashed var(--s-edit-ring);
+  outline-offset: 4px;
+}
+
+.sf-slide :is(.sf-bar-row, .sf-column-group, .sf-versus-card, .sf-share-item, td)[data-chiffre-actif] {
+  outline: 2px solid var(--s-accent);
+  outline-offset: 4px;
+}
+
+.sf-slide g[tabindex] {
+  outline: none;
+}
+
+.sf-slide g[tabindex]:is(:hover, :focus-visible) .sf-spark-zone {
+  stroke: var(--s-edit-ring);
+  stroke-width: 2;
+  stroke-dasharray: 6 5;
+}
+
+.sf-slide g[data-chiffre-actif] .sf-spark-zone {
+  stroke: var(--s-accent);
+  stroke-width: 2;
+}

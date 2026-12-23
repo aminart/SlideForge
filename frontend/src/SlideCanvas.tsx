@@ -2,6 +2,7 @@ import DOMPurify from "dompurify";
 import React from "react";
 import { useLang } from "./i18n";
 import { GraphiqueComparaison, LAYOUTS_COMPARAISON, PasDeDonnees } from "./GraphiquesComparaison";
+import { CLE_STAT, cleDonnee, proprietesChiffre } from "./explications";
 import { ajusterTexteSlide } from "./ajusterTexte";
 import { renderMermaidToSvg } from "./mermaidSvg";
 import { CalqueVisuels, classesVisuels, lireImage, reservesVisuels, type Visuel } from "./Visuels";
@@ -69,6 +70,8 @@ export interface ChartDataItem {
   // Seconde série (column_chart) : la même catégorie à une autre date, pour un autre groupe…
   compare_value?: number | null;
   compare_display_value?: string;
+  /** Pourquoi ce chiffre : saisi dans le studio, ouvert au clic pendant la présentation. */
+  explanation?: string;
 }
 
 /** Tableau comparatif : columns[0] nomme les critères, les colonnes suivantes sont les options. */
@@ -76,6 +79,8 @@ export interface TableData {
   columns: string[];
   rows: string[][];
   highlight_column?: number | null;
+  /** Explication de chaque cellule, à la même place que dans rows ; vide si aucune n'est expliquée. */
+  explanations?: string[][];
 }
 
 export interface Slide {
@@ -85,6 +90,8 @@ export interface Slide {
   headline: string;
   body_items: string[];
   stat: string | null;
+  /** Pourquoi ce chiffre, pour le chiffre clé et la jauge. */
+  stat_explanation?: string;
   image_query: string | null;
   image_data: string | null;
   diagram_code?: string | null;
@@ -119,6 +126,11 @@ interface SlideCanvasProps {
   onChange?: (patch: Partial<Slide>) => void;
   onError?: (msg: string | null) => void;
   onOverflowChange?: (overflow: boolean) => void;
+  /** Clic sur un chiffre : ouvre son explication (clé de explications.ts). `saisir` faux : le curseur reste
+      dans le chiffre, qui est lui-même en cours de modification. */
+  onExpliquer?: (cle: string, saisir: boolean) => void;
+  /** Chiffre dont l'explication est ouverte. */
+  chiffreActif?: string | null;
   /** Image déposée sur la slide : le parent choisit où elle va (emplacement prévu ou visuel ajouté). */
   onImageDeposee?: (dataUrl: string, nom: string) => void;
   visuelActif?: string | null;
@@ -220,6 +232,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   onChange,
   onError,
   onOverflowChange,
+  onExpliquer,
+  chiffreActif = null,
   onImageDeposee,
   visuelActif = null,
   onVisuelActif,
@@ -227,6 +241,12 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
 }) => {
   const { lang, t } = useLang();
   const c = t.canvas;
+  const propsChiffre = (cle: string) =>
+    proprietesChiffre(slide, cle, { actif: chiffreActif, titre: c.explainFigure, onExpliquer: editable ? onExpliquer : undefined });
+  const ouvrirStat = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onExpliquer?.(CLE_STAT, false);
+  };
   const imagePied = footerImage || customTheme?.logo_data_url || null;
   const textePied = footerText.trim();
   const avecPied = Boolean(imagePied || textePied);
@@ -479,10 +499,10 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 <input
                   type="text"
                   aria-label="Stat"
-                  className="sf-edit sf-stat-figure"
+                  className={`sf-edit sf-stat-figure${slide.stat_explanation ? " sf-explique" : ""}`}
                   value={slide.stat ?? ""}
                   placeholder="84 %"
-                  onClick={(e) => e.stopPropagation()}
+                  onClick={ouvrirStat}
                   onChange={(e) => update({ stat: e.target.value || null })}
                 />
               ) : (
@@ -1046,7 +1066,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                   {rows.map((row, idx) => {
                     const pct = Math.max(4, Math.min(100, (Math.abs(row.value) / maxVal) * 100));
                     return (
-                      <div key={idx} className={`sf-bar-row ${row.highlight ? "is-highlight" : ""}`}>
+                      <div key={idx} {...propsChiffre(cleDonnee(idx))} className={`sf-bar-row ${row.highlight ? "is-highlight" : ""}`}>
                         <div className="sf-bar-meta">
                           <span className="sf-bar-label">{row.label}</span>
                           <span className="sf-bar-value">{row.display_value || String(row.value)}</span>
@@ -1071,7 +1091,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             const statAffiche = slide.stat ?? (slide.target_percent != null ? `${Math.round(pct)} %` : "");
             return (
               <div className="sf-donut-grid">
-                <div className="sf-donut-stage">
+                <div className="sf-donut-stage" {...propsChiffre(CLE_STAT)}>
                   <svg className="sf-donut-svg" viewBox="0 0 320 320" aria-hidden="true">
                     <circle className="sf-donut-track" cx="160" cy="160" r={r} />
                     <circle
@@ -1091,7 +1111,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                         className="sf-edit sf-donut-stat"
                         value={statAffiche}
                         placeholder="—"
-                        onClick={(e) => e.stopPropagation()}
+                        onClick={ouvrirStat}
                         onChange={(e) => {
                           const txt = e.target.value;
                           const num = parseFloat(txt.replace(",", ".").replace(/[^0-9.-]/g, ""));
@@ -1217,7 +1237,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                     <path d={areaD} fill="var(--s-accent)" opacity="0.14" />
                     <path d={d} fill="none" stroke="var(--s-accent)" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
                     {coords.map((pt, idx) => (
-                      <g key={idx}>
+                      <g key={idx} {...propsChiffre(cleDonnee(idx))}>
+                        <rect x={pt.x - 48} y={pt.y - 44} width="96" height={h - pt.y + 46} rx="10" fill="transparent" className="sf-spark-zone" />
                         <circle
                           cx={pt.x}
                           cy={pt.y}
@@ -1227,6 +1248,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                           strokeWidth={pt.highlight ? 3 : 3.5}
                         />
                         <text
+                          className="sf-spark-val"
                           x={pt.x}
                           y={pt.y - 18}
                           textAnchor="middle"
@@ -1268,7 +1290,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 readOnly={!editable}
                 onChange={(v) => update({ headline: v })}
               />
-              <GraphiqueComparaison slide={slide} />
+              <GraphiqueComparaison slide={slide} propsChiffre={propsChiffre} />
             </>
           )}
 

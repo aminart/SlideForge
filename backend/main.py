@@ -412,6 +412,14 @@ def _parser_nombre_souple(val: Any, defaut: float = 0.0) -> float:
     return defaut
 
 
+EXPLICATION_MAX = 600
+
+
+def _texte_explication(v: Any) -> str:
+    """Explication d'un chiffre, saisie par l'orateur : les retours à la ligne sont gardés."""
+    return str(v or "").replace("\r\n", "\n").strip()[:EXPLICATION_MAX]
+
+
 class ChartDataItem(BaseModel):
     label: str
     value: float
@@ -420,6 +428,13 @@ class ChartDataItem(BaseModel):
     # Seconde série (column_chart) : la même catégorie mesurée une autre année, pour un autre groupe…
     compare_value: float | None = None
     compare_display_value: str = ""
+    # Pourquoi ce chiffre : saisi dans le studio, ouvert au clic pendant la présentation.
+    explanation: str = ""
+
+    @field_validator("explanation", mode="before")
+    @classmethod
+    def _normaliser_explication(cls, v: Any) -> str:
+        return _texte_explication(v)
 
     @model_validator(mode="before")
     @classmethod
@@ -481,6 +496,15 @@ class TableData(BaseModel):
     columns: list[str] = Field(default_factory=list)
     rows: list[list[str]] = Field(default_factory=list)
     highlight_column: int | None = None
+    # Explication de chaque cellule, à la même place que dans `rows` ; vide si aucune cellule n'est expliquée.
+    explanations: list[list[str]] = Field(default_factory=list)
+
+    @field_validator("explanations", mode="before")
+    @classmethod
+    def _normaliser_explications(cls, v: Any) -> list[list[str]]:
+        if not isinstance(v, list):
+            return []
+        return [[_texte_explication(c) for c in ligne] if isinstance(ligne, list) else [] for ligne in v]
 
     @field_validator("columns", mode="before")
     @classmethod
@@ -518,7 +542,12 @@ class TableData(BaseModel):
 
     def model_post_init(self, __context: Any) -> None:
         largeur = len(self.columns)
-        self.rows = [(ligne + [""] * largeur)[:largeur] for ligne in self.rows if any(ligne)] if largeur else []
+        gardees = [i for i, ligne in enumerate(self.rows) if any(ligne)] if largeur else []
+        explications = [
+            ((self.explanations[i] if i < len(self.explanations) else []) + [""] * largeur)[:largeur] for i in gardees
+        ]
+        self.explanations = explications if any(any(ligne) for ligne in explications) else []
+        self.rows = [(self.rows[i] + [""] * largeur)[:largeur] for i in gardees]
         if self.highlight_column is not None and self.highlight_column >= largeur:
             self.highlight_column = None
 
@@ -582,6 +611,8 @@ class Slide(BaseModel):
     headline: str
     body_items: list[str] = Field(default_factory=list)
     stat: str | None = None
+    # Pourquoi ce chiffre, pour le chiffre clé et la jauge (voir ChartDataItem.explanation).
+    stat_explanation: str = ""
     image_query: str | None = None
     image_data: str | None = None
     diagram_code: str | None = None
@@ -608,6 +639,11 @@ class Slide(BaseModel):
     alerts: list[str] = Field(default_factory=list)
     # Passage du document qui justifie la slide, recopié mot pour mot : il sert à vérifier qu'elle n'invente rien.
     source_excerpt: str = ""
+
+    @field_validator("stat_explanation", mode="before")
+    @classmethod
+    def _normaliser_explication_stat(cls, v: Any) -> str:
+        return _texte_explication(v)
 
     @field_validator("source_excerpt", mode="before")
     @classmethod
@@ -1834,6 +1870,54 @@ CHAMPS_CORRIGEABLES = frozenset(
 )
 
 
+# Les explications des chiffres appartiennent à l'orateur : l'IA ne les reçoit pas et ne les écrit pas.
+SANS_EXPLICATIONS: dict[str, Any] = {
+    "stat_explanation": True,
+    "chart_data": {"__all__": {"explanation"}},
+    "table_data": {"explanations"},
+}
+
+
+def _reporter_explications(origine: Slide, nouvelle: Slide) -> Slide:
+    """Remet sur la slide reformulée les explications saisies par l'orateur. Un chiffre est reconnu à son libellé,
+    sinon à sa valeur ; dans un tableau, à son critère et son option, sinon à sa place si la cellule est la même."""
+
+    def cle(texte: str) -> str:
+        return " ".join(texte.split()).casefold()
+
+    restantes = [it for it in origine.chart_data if it.explanation]
+    trouvees: dict[int, str] = {}
+    for meme in (
+        lambda a, b: cle(a.label) == cle(b.label) and a.value == b.value,
+        lambda a, b: cle(a.label) == cle(b.label),
+        lambda a, b: a.value == b.value,
+    ):
+        for idx, item in enumerate(nouvelle.chart_data):
+            source = next((it for it in restantes if idx not in trouvees and meme(it, item)), None)
+            if source is not None:
+                trouvees[idx] = source.explanation
+                restantes = [it for it in restantes if it is not source]
+    donnees = [it.model_copy(update={"explanation": trouvees.get(i, "")}) for i, it in enumerate(nouvelle.chart_data)]
+
+    table, ancienne = nouvelle.table_data, origine.table_data
+    if table is not None:
+        explications = [[""] * len(table.columns) for _ in table.rows]
+        for i, ligne in enumerate(ancienne.explanations if ancienne else []):
+            for j, texte in enumerate(ligne):
+                if not texte:
+                    continue
+                li = next((k for k, lg in enumerate(table.rows) if cle(lg[0]) == cle(ancienne.rows[i][0])), None)
+                co = next((k for k, c in enumerate(table.columns) if k and cle(c) == cle(ancienne.columns[j])), None)
+                if li is not None and co is not None:
+                    explications[li][co] = texte
+                elif i < len(table.rows) and j < len(table.columns) and table.rows[i][j] == ancienne.rows[i][j]:
+                    explications[i][j] = texte
+        table = table.model_copy(update={"explanations": explications if any(map(any, explications)) else []})
+    return nouvelle.model_copy(
+        update={"stat_explanation": origine.stat_explanation, "chart_data": donnees, "table_data": table}
+    )
+
+
 def _relire_storyboard(
     storyboard: Storyboard,
     source: set[float],
@@ -1850,7 +1934,15 @@ def _relire_storyboard(
             problemes.append(f"- Slide {index}: {alerte}")
 
     a_relire = [
-        {"index": index, **slide.model_dump(exclude={"image_data", "visuals", "custom_svg", "svg_graphic", "alerts"})}
+        {
+            "index": index,
+            **slide.model_dump(
+                exclude={
+                    **dict.fromkeys(("image_data", "visuals", "custom_svg", "svg_graphic", "alerts"), True),
+                    **SANS_EXPLICATIONS,
+                }
+            ),
+        }
         for index, slide in enumerate(storyboard.slides)
     ]
     morceaux = list(consignes)
@@ -1906,7 +1998,7 @@ def _appeler_ia_reformulation_slide(demande: SlideRewriteRequest) -> Slide:
     if not consigne:
         raise HTTPException(status_code=422, detail="Précisez une consigne de reformulation.")
 
-    slide_sans_image = demande.slide.model_dump(exclude={"image_data", "visuals", "alerts"})
+    slide_sans_image = demande.slide.model_dump(exclude={"image_data": True, "visuals": True, "alerts": True, **SANS_EXPLICATIONS})
     langue_norm = (demande.language or "fr").strip().lower()
     if langue_norm.startswith("en"):
         contexte = ["Language: English (en). Write all rewritten slide text and speaker_notes strictly in English."]
@@ -1947,6 +2039,7 @@ def _appeler_ia_reformulation_slide(demande: SlideRewriteRequest) -> Slide:
         autorisees = qualite.nombres_du_texte(demande.source_markdown) | _valeurs_de_la_slide(demande.slide)
         nouvelle, _ = _ecarter_valeurs_slide(nouvelle, autorisees)
 
+    nouvelle = _reporter_explications(demande.slide, nouvelle)
     # Préserve l'image Base64, les visuels ajoutés, le statut annexe et le passage source déjà connus
     nouvelle = nouvelle.model_copy(
         update={
@@ -2116,6 +2209,7 @@ def _enrichir_graphique_slide(donnees: dict[str, Any]) -> None:
                     "value": val,
                     "display_value": it.get("display_value") or f"{val:g}",
                     "highlight": bool(it.get("highlight")),
+                    "explanation": it.get("explanation") or "",
                     "width_pct": round(pct, 2),
                     "delay_s": round(0.10 + idx * 0.12, 2),
                 }
@@ -2171,6 +2265,7 @@ def _enrichir_graphique_slide(donnees: dict[str, Any]) -> None:
                     "label": it.get("label") or f"P{idx + 1}",
                     "display_value": it.get("display_value") or f"{val:g}",
                     "highlight": bool(it.get("highlight")) or (idx == n - 1 and not any(bool(s.get("highlight")) for s in source)),
+                    "explanation": it.get("explanation") or "",
                     "delay_s": round(0.25 + idx * 0.12, 2),
                 }
             )
@@ -2246,6 +2341,7 @@ def _geometrie_comparaisons(donnees: dict[str, Any]) -> None:
                     "label": it.get("label") or "",
                     "highlight": bool(it.get("highlight")),
                     "bars": barres,
+                    "explanation": it.get("explanation") or "",
                     "delay_s": round(0.12 + idx * 0.1, 2),
                 }
             )
@@ -2271,6 +2367,7 @@ def _geometrie_comparaisons(donnees: dict[str, Any]) -> None:
                     "display_value": it.get("display_value") or _texte_nombre(float(it.get("value") or 0)),
                     "width_pct": round(max(4.0, abs(float(it.get("value") or 0)) / max_val * 100.0), 2),
                     "highlight": idx == fort,
+                    "explanation": it.get("explanation") or "",
                 }
                 for idx, it in enumerate(items)
             ]
@@ -2292,6 +2389,7 @@ def _geometrie_comparaisons(donnees: dict[str, Any]) -> None:
                     "share_pct": round(part, 2),
                     "highlight": bool(it.get("highlight")),
                     "tone": idx,
+                    "explanation": it.get("explanation") or "",
                     "delay_s": round(0.1 + idx * 0.12, 2),
                 }
             )
@@ -2305,17 +2403,19 @@ def _geometrie_comparaisons(donnees: dict[str, Any]) -> None:
             donnees["table_geom"] = None
             return
 
-        def cellule(texte: str) -> dict[str, str]:
+        explications = table.get("explanations") or []
+
+        def cellule(i: int, j: int, texte: str) -> dict[str, str]:
             repli = texte.strip().lower()
-            if repli in CELLULES_OUI:
-                return {"kind": "yes", "text": texte}
-            if repli in CELLULES_NON:
-                return {"kind": "no", "text": texte}
-            return {"kind": "text", "text": texte}
+            genre = "yes" if repli in CELLULES_OUI else "no" if repli in CELLULES_NON else "text"
+            return {"kind": genre, "text": texte, "explanation": explications[i][j] if explications else ""}
 
         donnees["table_geom"] = {
             "columns": colonnes,
-            "rows": [{"label": ligne[0], "cells": [cellule(c) for c in ligne[1:]]} for ligne in lignes],
+            "rows": [
+                {"label": ligne[0], "cells": [cellule(i, j, c) for j, c in enumerate(ligne) if j]}
+                for i, ligne in enumerate(lignes)
+            ],
             "highlight": table.get("highlight_column"),
             "options": len(colonnes) - 1,
         }

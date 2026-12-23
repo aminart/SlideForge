@@ -4,6 +4,9 @@
 
 ### Ajouté
 
+- Explication des chiffres : dans le studio, cliquer sur un chiffre d'un graphique, d'un tableau ou d'une jauge (ou sur
+  « Explications », aussi pour le chiffre clé) permet d'écrire pourquoi il vaut cela. En présentation et dans la page web
+  exportée, un clic sur ce chiffre, souligné de points, ouvre l'explication à côté.
 - Visuels sur n'importe quelle slide (bouton « Ajouter un visuel » du studio) : une image choisie, collée ou déposée, une
   image du document, ou un schéma. À gauche ou à droite, le texte se resserre pour lui faire de la place ; on peut
   aussi le glisser où l'on veut et l'agrandir. Les visuels sont enregistrés avec la présentation et suivent dans la

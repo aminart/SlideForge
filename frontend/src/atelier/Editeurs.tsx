@@ -346,23 +346,37 @@ export const EditeurTableau: React.FC<{
     [...l, ...Array(largeur).fill("")].slice(0, largeur),
   );
   const forte = table.highlight_column ?? null;
+  const explications = lignes.map((l, i) => l.map((_, j) => table.explanations?.[i]?.[j] ?? ""));
 
   const ecrire = (patch: Partial<TableData>) =>
-    onChange({ table_data: { columns: colonnes, rows: lignes, highlight_column: forte, ...patch } });
+    onChange({ table_data: { columns: colonnes, rows: lignes, highlight_column: forte, explanations: explications, ...patch } });
 
   const majColonne = (j: number, texte: string) => ecrire({ columns: colonnes.map((c, i) => (i === j ? texte : c)) });
   const majCellule = (i: number, j: number, texte: string) =>
     ecrire({ rows: lignes.map((l, li) => (li === i ? l.map((c, cj) => (cj === j ? texte : c)) : l)) });
   const ajouterColonne = () =>
-    ecrire({ columns: [...colonnes, ""], rows: lignes.map((l) => [...l, ""]) });
+    ecrire({
+      columns: [...colonnes, ""],
+      rows: lignes.map((l) => [...l, ""]),
+      explanations: explications.map((l) => [...l, ""]),
+    });
   const retirerColonne = (j: number) =>
     ecrire({
       columns: colonnes.filter((_, i) => i !== j),
       rows: lignes.map((l) => l.filter((_, i) => i !== j)),
+      explanations: explications.map((l) => l.filter((_, i) => i !== j)),
       highlight_column: forte === j ? null : forte !== null && forte > j ? forte - 1 : forte,
     });
-  const ajouterLigne = () => ecrire({ rows: [...lignes, Array(largeur).fill("")] });
-  const retirerLigne = (i: number) => ecrire({ rows: lignes.filter((_, li) => li !== i) });
+  const ajouterLigne = () => 
+    ecrire({
+      rows: [...lignes, Array(largeur).fill("")],
+      explanations: [...explications, Array(largeur).fill("")],
+    });
+  const retirerLigne = (i: number) => 
+    ecrire({
+      rows: lignes.filter((_, li) => li !== i),
+      explanations: explications.filter((_, li) => li !== i),
+    });
 
   return (
     <div onClick={(e) => e.stopPropagation()} className="flex flex-col gap-3 rounded-md border border-line bg-surface-2 p-3.5">

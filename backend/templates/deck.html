@@ -1,5 +1,7 @@
 <!doctype html>
 {% set is_en = (lang | default('fr')) == 'en' %}
+{# Chiffre expliqué par l'orateur : cliquable pendant la présentation (voir « Explication d'un chiffre »). #}
+{% macro explique(texte, libelle, valeur) %}{% if texte %} data-explication="{{ texte }}" data-explication-libelle="{{ libelle }}" data-explication-valeur="{{ valeur }}"{% endif %}{% endmacro %}
 <html
   lang="{{ 'en' if is_en else 'fr' }}"
   data-deck-style="{{ style | default('midnight') }}"
@@ -761,6 +763,50 @@
     }
 
     .interactive-card { cursor: pointer; }
+
+    /* ==================== Explication d'un chiffre (au clic) ==================== */
+    [data-explication], [data-explication-part] { cursor: pointer; }
+    [data-explication] :is(.scale-bar-value, .column-value, .versus-value, .share-value, .spark-val, .donut-center-stat, .cell-text, .cell-yes, .cell-no),
+    .stat-figure[data-explication] {
+      text-decoration: underline dotted var(--s-accent);
+      text-decoration-thickness: min(0.09em, 4px);
+      text-underline-offset: 0.18em;
+    }
+    .spark-zone { fill: transparent; }
+    .spark-point:focus:not(:focus-visible) { outline: none; }
+    .explication {
+      position: absolute;
+      z-index: 14;
+      box-sizing: border-box;
+      width: 440px;
+      max-height: 580px;
+      overflow-y: auto;
+      padding: 20px 24px 22px;
+      border-radius: 16px;
+      border: 1.5px solid var(--s-accent);
+      background: var(--explication-fond);
+      box-shadow: 0 26px 64px rgba(0, 0, 0, 0.34);
+      color: var(--s-ink);
+      text-align: left;
+      font-family: var(--font-body, var(--font-sans));
+      animation: explication-entre 0.18s ease-out;
+    }
+    .slide[data-theme="dark"] { --explication-fond: #161D36; }
+    .slide[data-theme="light"] { --explication-fond: #FFFFFF; }
+    body[data-custom-theme="true"] .slide[data-theme="dark"] { --explication-fond: color-mix(in srgb, var(--bg-dark) 90%, #FFFFFF); }
+    body[data-custom-theme="true"] .slide[data-theme="light"] { --explication-fond: var(--bg-light); }
+    .explication.is-longue { width: 620px; }
+    .explication-tete { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding-right: 40px; margin-bottom: 8px; }
+    .explication-libelle { font-size: 18px; font-weight: 600; color: var(--s-ink-muted); }
+    .explication-valeur { font-size: 24px; font-weight: 800; color: var(--s-accent); font-variant-numeric: tabular-nums; }
+    .explication-texte { margin: 0; font-size: 22px; line-height: 1.4; font-weight: 500; color: var(--s-ink); white-space: pre-line; overflow-wrap: anywhere; }
+    .explication-fermer {
+      position: absolute; top: 12px; right: 12px; width: 36px; height: 36px; border: 0; border-radius: 10px;
+      background: transparent; color: var(--s-ink-muted); font-size: 18px; cursor: pointer;
+    }
+    .explication-fermer:hover { background: var(--s-surface-strong); color: var(--s-ink); }
+    @keyframes explication-entre { from { opacity: 0; transform: translateY(6px); } }
+    @media (prefers-reduced-motion: reduce) { .explication { animation: none; } }
     .interactive-card:hover {
       border-color: var(--s-accent);
       transform: translateY(-3px);
@@ -1494,6 +1540,8 @@
     .p-btn:focus-visible,
     .overview-tile:focus-visible,
     .interactive-card:focus-visible,
+    [data-explication]:focus-visible,
+    .explication-fermer:focus-visible,
     .visual-frame.is-zoomable:focus-visible,
     .custom-svg-wrap.is-zoomable:focus-visible {
       outline: 3px solid #8293FF;
@@ -1597,7 +1645,8 @@
       .spark-point { opacity: 1 !important; transition: none !important; }
       .custom-svg-wrap { opacity: 1 !important; transform: none !important; transition: none !important; }
       .stat-figure { background: none !important; -webkit-background-clip: border-box !important; background-clip: border-box !important; color: var(--s-accent) !important; }
-      .progress-track, .hud, .presenter-overlay, .overview-overlay, .blackout-overlay, .lightbox-overlay, .help-overlay, .draw-canvas, .laser-dot, .mode-badge, .visual-zoom-hint { display: none !important; }
+      .progress-track, .hud, .presenter-overlay, .overview-overlay, .blackout-overlay, .lightbox-overlay, .help-overlay, .draw-canvas, .laser-dot, .mode-badge, .visual-zoom-hint, .explication { display: none !important; }
+      [data-explication], [data-explication] * { text-decoration: none !important; outline: none !important; }
     }
   </style>
 </head>
@@ -1657,7 +1706,7 @@
           {% elif slide.layout == "big_stat" %}
             {% if slide.kicker %}<div class="kicker" data-morph-role="kicker">{{ slide.kicker }}</div>{% endif %}
             {% if slide.stat %}
-            <div class="stat-figure" data-morph-role="stat" data-stat-target="{{ slide.stat }}">{{ slide.stat }}</div>
+            <div class="stat-figure" data-morph-role="stat" data-stat-target="{{ slide.stat }}"{{ explique(slide.stat_explanation, "", slide.stat) }}>{{ slide.stat }}</div>
             {% endif %}
             <h2 class="headline" data-morph-role="headline">{{ slide.headline }}</h2>
             {% if slide.body_items %}
@@ -1794,7 +1843,7 @@
             {% endif %}
             <div class="scale-bars-list spotlight-group">
               {% for row in slide.scale_bars_rows %}
-              <div class="scale-bar-row interactive-card{% if row.highlight %} is-highlight{% endif %}">
+              <div class="scale-bar-row interactive-card{% if row.highlight %} is-highlight{% endif %}"{{ explique(row.explanation, row.label, row.display_value) }}>
                 <div class="scale-bar-meta">
                   <span class="scale-bar-label">{{ row.label }}</span>
                   <span class="scale-bar-value">{{ row.display_value }}</span>
@@ -1817,7 +1866,7 @@
             </div>
             {% else %}
             <div class="donut-grid">
-              <div class="donut-stage">
+              <div class="donut-stage"{{ explique(slide.stat_explanation, "", dg.display_stat) }}>
                 <svg class="donut-svg" viewBox="0 0 320 320" aria-hidden="true">
                   <circle class="donut-track" cx="160" cy="160" r="{{ dg.radius }}" />
                   <circle
@@ -1858,14 +1907,15 @@
             </div>
             {% else %}
             <div class="spark-panel">
-              <svg class="spark-svg" viewBox="0 0 {{ sg.width }} {{ sg.height }}" role="img" aria-label="{{ slide.headline }}">
+              <svg class="spark-svg" viewBox="0 0 {{ sg.width }} {{ sg.height }}" role="{{ 'group' if sg.points | selectattr('explanation') | list else 'img' }}" aria-label="{{ slide.headline }}">
                 <line class="spark-grid-line" x1="40" y1="60" x2="{{ sg.width - 40 }}" y2="60" />
                 <line class="spark-grid-line" x1="40" y1="160" x2="{{ sg.width - 40 }}" y2="160" />
                 <line class="spark-grid-line" x1="40" y1="{{ sg.base_y }}" x2="{{ sg.width - 40 }}" y2="{{ sg.base_y }}" />
                 <path class="spark-area" d="{{ sg.area_d }}" />
                 <path class="spark-line" d="{{ sg.path_d }}" style="--path-len: {{ sg.path_len }};" />
                 {% for pt in sg.points %}
-                <g class="spark-point" style="--pt-delay: {{ pt.delay_s }}s;">
+                <g class="spark-point" style="--pt-delay: {{ pt.delay_s }}s;"{{ explique(pt.explanation, pt.label, pt.display_value) }}>
+                  {% if pt.explanation %}<rect class="spark-zone" x="{{ pt.x - 48 }}" y="{{ pt.y - 44 }}" width="96" height="{{ sg.height - pt.y + 46 }}" />{% endif %}
                   <circle class="spark-dot{% if pt.highlight %} is-highlight{% endif %}" cx="{{ pt.x }}" cy="{{ pt.y }}" r="{{ 9 if pt.highlight else 6 }}" />
                   <text class="spark-val{% if pt.highlight %} is-highlight{% endif %}" x="{{ pt.x }}" y="{{ pt.y - 18 }}" text-anchor="middle">{{ pt.display_value }}</text>
                   <text class="spark-axis-label{% if pt.highlight %} is-highlight{% endif %}" x="{{ pt.x }}" y="{{ sg.height - 6 }}" text-anchor="middle">{{ pt.label }}</text>
@@ -1890,9 +1940,9 @@
               {% for serie in geom.legend %}<span><i class="serie-{{ serie.serie }}"></i>{{ serie.label }}</span>{% endfor %}
             </div>
             {% endif %}
-            <div class="columns-panel spotlight-group" role="img" aria-label="{{ slide.headline }}">
+            <div class="columns-panel spotlight-group" role="{{ 'group' if geom.groups | selectattr('explanation') | list else 'img' }}" aria-label="{{ slide.headline }}">
               {% for groupe in geom.groups %}
-              <div class="column-group{% if groupe.highlight %} is-highlight{% endif %}{% if geom.double %} is-double{% endif %}">
+              <div class="column-group{% if groupe.highlight %} is-highlight{% endif %}{% if geom.double %} is-double{% endif %}"{{ explique(groupe.explanation, groupe.label, groupe.bars | map(attribute="display_value") | join(" → ")) }}>
                 <div class="column-bars">
                   {% for barre in groupe.bars %}
                   <div class="column-bar">
@@ -1908,7 +1958,7 @@
             {% elif slide.layout == "versus" %}
             <div class="versus-grid spotlight-group">
               {% for cote in geom.sides %}
-              <div class="versus-card interactive-card{% if cote.highlight %} is-highlight{% endif %}">
+              <div class="versus-card interactive-card{% if cote.highlight %} is-highlight{% endif %}"{{ explique(cote.explanation, cote.label, cote.display_value) }}>
                 <span class="versus-label">{{ cote.label }}</span>
                 <span class="versus-value">{{ cote.display_value }}</span>
                 <div class="versus-track"><div class="versus-fill" style="--bar-w: {{ cote.width_pct }}%;"></div></div>
@@ -1919,12 +1969,12 @@
             {% elif slide.layout == "stacked_share" %}
             <div class="share-bar" role="img" aria-label="{{ slide.headline }}">
               {% for seg in geom.segments %}
-              <div class="share-seg tone-{{ seg.tone }}{% if seg.highlight %} is-highlight{% endif %}" style="--seg-w: {{ seg.share_pct }}%; --bar-delay: {{ seg.delay_s }}s;"></div>
+              <div class="share-seg tone-{{ seg.tone }}{% if seg.highlight %} is-highlight{% endif %}"{% if seg.explanation %} data-explication-part="{{ seg.tone }}"{% endif %} style="--seg-w: {{ seg.share_pct }}%; --bar-delay: {{ seg.delay_s }}s;"></div>
               {% endfor %}
             </div>
             <div class="share-legend">
               {% for seg in geom.segments %}
-              <div class="share-item{% if seg.highlight %} is-highlight{% endif %}">
+              <div class="share-item{% if seg.highlight %} is-highlight{% endif %}" data-part="{{ seg.tone }}"{{ explique(seg.explanation, seg.label, seg.display_value) }}>
                 <span class="share-swatch tone-{{ seg.tone }}"></span>
                 <span class="share-label">{{ seg.label }}</span>
                 <span class="share-value">{{ seg.display_value }}</span>
@@ -1946,10 +1996,10 @@
                   <tr>
                     <th scope="row">{{ ligne.label }}</th>
                     {% for c in ligne.cells %}
-                    <td{% if geom.highlight == loop.index %} class="is-highlight"{% endif %}>
+                    <td{% if geom.highlight == loop.index %} class="is-highlight"{% endif %}{{ explique(c.explanation, ligne.label ~ " · " ~ geom.columns[loop.index], c.text) }}>
                       {% if c.kind == "yes" %}<span class="cell-yes" aria-label="{{ c.text }}">✓</span>
                       {% elif c.kind == "no" %}<span class="cell-no" aria-label="{{ c.text }}">✕</span>
-                      {% else %}{{ c.text }}{% endif %}
+                      {% else %}<span class="cell-text">{{ c.text }}</span>{% endif %}
                     </td>
                     {% endfor %}
                   </tr>
@@ -2080,6 +2130,7 @@
         <li><span>{{ "Draw / Clear" if is_en else "Annoter / Effacer" }}</span><span><kbd>D</kbd> / <kbd>C</kbd></span></li>
         <li><span>{{ "Blackout screen" if is_en else "Rideau noir" }}</span><kbd>B</kbd></li>
         <li><span>{{ "Fullscreen" if is_en else "Plein écran" }}</span><kbd>F</kbd></li>
+        <li><span>{{ "Explain an underlined figure" if is_en else "Expliquer un chiffre souligné" }}</span><kbd>{{ "Click / Enter" if is_en else "Clic / Entrée" }}</kbd></li>
         <li><span>{{ "Zoom visual" if is_en else "Zoomer un visuel" }}</span><kbd>{{ "Click / Enter" if is_en else "Clic / Entrée" }}</kbd></li>
       </ul>
     </div>
@@ -2529,6 +2580,7 @@
       }
 
       function rememberFocus() {
+        fermerExplication();
         if (!presenterOpen && !overviewOpen && !lightboxOpen && !helpOpen) {
           lastFocusedBeforeModal = document.activeElement;
         }
@@ -2624,7 +2676,10 @@
       slideNodes.forEach(function (node) {
         const stat = node.querySelector("[data-stat-target]");
         if (stat) {
-          stat.addEventListener("click", function () { animateBigStat(node); });
+          stat.addEventListener("click", function () {
+            // Un chiffre expliqué ouvre son explication : il ne se relance pas pendant qu'on la lit.
+            if (!stat.closest("[data-explication]")) animateBigStat(node);
+          });
         }
       });
 
@@ -2807,6 +2862,7 @@
               e.preventDefault();
               e.stopPropagation();
               toggleCardSpotlight(card);
+              suivreExplication(card);
             }
           });
         });
@@ -2814,6 +2870,112 @@
           if (drawOn) return;
           toggleCardSpotlight(e.target.closest(".interactive-card"));
         });
+      });
+
+      /* ---------- Explication d'un chiffre, au clic ou au clavier ---------- */
+      let explicationOuverte = null; // { cible, bulle }
+
+      function fermerExplication() {
+        if (!explicationOuverte) return;
+        const ouverte = explicationOuverte;
+        explicationOuverte = null;
+        const slide = ouverte.bulle.closest(".slide");
+        const avaitFocus = ouverte.bulle.contains(document.activeElement);
+        ouverte.bulle.remove();
+        ouverte.cible.setAttribute("aria-expanded", "false");
+        if (ouverte.cible.classList.contains("is-spotlight")) clearSpotlight(slideNodes.indexOf(slide));
+        if (avaitFocus) ouverte.cible.focus();
+      }
+
+      // Sous le chiffre ou au-dessus s'il y a la place, sinon à côté (d'abord à côté pour une colonne, dont le
+      // dessus est pris par le titre) ; jamais hors de la slide ni sous la barre de contrôle.
+      function placerExplication(bulle, cible, slide) {
+        const cadre = slide.getBoundingClientRect();
+        const echelle = cadre.width / slide.offsetWidth || 1;
+        const r = cible.getBoundingClientRect();
+        const c = {
+          gauche: (r.left - cadre.left) / echelle,
+          droite: (r.right - cadre.left) / echelle,
+          haut: (r.top - cadre.top) / echelle,
+          bas: (r.bottom - cadre.top) / echelle,
+        };
+        const l = bulle.offsetWidth, h = bulle.offsetHeight, ecart = 18, marge = 24;
+        const maxX = slide.offsetWidth - l - marge, maxY = slide.offsetHeight - h - 90;
+        const borner = function (v, max) { return Math.max(marge, Math.min(max, v)); };
+        const x = borner((c.gauche + c.droite - l) / 2, maxX), y = borner((c.haut + c.bas - h) / 2, maxY);
+        const cotes = [[c.droite + ecart, y], [c.gauche - ecart - l, y]];
+        const dessusDessous = [[x, c.bas + ecart], [x, c.haut - ecart - h]];
+        const enColonne = cible.classList.contains("column-group");
+        const places = enColonne ? cotes.concat(dessusDessous) : dessusDessous.concat(cotes);
+        const place = places.find(function (p) {
+          return p[0] >= marge && p[0] <= maxX && p[1] >= marge && p[1] <= maxY;
+        }) || [x, maxY];
+        bulle.style.left = place[0] + "px";
+        bulle.style.top = Math.max(marge, place[1]) + "px";
+      }
+
+      function suivreExplication(cible) {
+        const dejaOuverte = explicationOuverte && explicationOuverte.cible === cible;
+        fermerExplication();
+        if (dejaOuverte || !cible || !cible.hasAttribute("data-explication")) return;
+        const slide = cible.closest(".slide");
+        const texte = cible.getAttribute("data-explication");
+        const libelle = cible.getAttribute("data-explication-libelle");
+        const bulle = document.createElement("div");
+        bulle.className = "explication" + (texte.length > 220 ? " is-longue" : "");
+        bulle.setAttribute("role", "status");
+        const tete = document.createElement("div");
+        tete.className = "explication-tete";
+        [["explication-libelle", libelle], ["explication-valeur", cible.getAttribute("data-explication-valeur")]].forEach(function (m) {
+          if (!m[1]) return;
+          const el = document.createElement("span");
+          el.className = m[0];
+          el.textContent = m[1];
+          tete.appendChild(el);
+        });
+        const corps = document.createElement("p");
+        corps.className = "explication-texte";
+        corps.textContent = texte;
+        const fermer = document.createElement("button");
+        fermer.type = "button";
+        fermer.className = "explication-fermer";
+        fermer.textContent = "✕";
+        fermer.setAttribute("aria-label", CONFIG.lang === "en" ? "Close" : "Fermer");
+        fermer.addEventListener("click", fermerExplication);
+        fermer.addEventListener("keydown", function (e) {
+          // Espace et Entrée ferment la bulle au lieu de passer à la slide suivante.
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            e.stopPropagation();
+            fermerExplication();
+          }
+        });
+        bulle.append(tete, corps, fermer);
+        slide.appendChild(bulle);
+        placerExplication(bulle, cible, slide);
+        cible.setAttribute("aria-expanded", "true");
+        explicationOuverte = { cible: cible, bulle: bulle };
+      }
+
+      document.querySelectorAll("[data-explication]").forEach(function (cible) {
+        cible.setAttribute("tabindex", "0");
+        cible.setAttribute("aria-expanded", "false");
+        if (cible.tagName !== "TD") cible.setAttribute("role", "button");
+        if (cible.classList.contains("interactive-card")) return; // Entrée : déjà écoutée par la mise en avant
+        cible.addEventListener("keydown", function (e) {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          e.stopPropagation();
+          suivreExplication(cible);
+        });
+      });
+      document.getElementById("slidesRoot").addEventListener("click", function (e) {
+        if (drawOn || e.target.closest(".explication")) return;
+        const part = e.target.closest("[data-explication-part]");
+        const cible = part
+          ? part.closest(".slide").querySelector('[data-part="' + part.getAttribute("data-explication-part") + '"]')
+          : e.target.closest("[data-explication]");
+        suivreExplication(cible);
       });
 
       function clearSpotlight(idx) {
@@ -3181,6 +3343,7 @@
         const next = Math.max(0, Math.min(total - 1, index));
         const changed = next !== prev;
         closeLightbox();
+        fermerExplication();
 
         const applyUpdate = function () {
           current = next;
@@ -3234,6 +3397,7 @@
       }
 
       function stepForward(skipFragments) {
+        fermerExplication();
         if (!skipFragments && PROGRESSIVE) {
           const fragments = getFragments(current);
           if (revealedCounts[current] < fragments.length) {
@@ -3251,6 +3415,7 @@
       }
 
       function stepBackward(skipFragments) {
+        fermerExplication();
         if (!skipFragments && PROGRESSIVE && revealedCounts[current] > 0) {
           revealedCounts[current] -= 1;
           applyFragments(current);
@@ -3356,6 +3521,7 @@
           if (presenterOpen) { togglePresenter(false); return; }
           if (drawOn) { toggleDraw(false); return; }
           if (laserOn) { toggleLaser(false); return; }
+          fermerExplication();
           clearSpotlight(current);
           return;
         }

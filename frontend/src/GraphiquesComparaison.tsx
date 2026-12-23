@@ -1,5 +1,6 @@
 import React from "react";
 import { useLang } from "./i18n";
+import { cleCellule, cleDonnee, type ProprietesChiffre } from "./explications";
 import type { ChartDataItem, Slide } from "./SlideCanvas";
 
 /* Graphiques de comparaison de l'atelier (column_chart, versus, stacked_share, comparison_table). Même dessin que
@@ -10,6 +11,12 @@ export const LAYOUTS_COMPARAISON = ["column_chart", "versus", "stacked_share", "
 
 const OUI = new Set(["oui", "yes", "✓", "✔"]);
 const NON = new Set(["non", "no", "✗", "✕"]);
+
+interface PropsGraphique {
+  slide: Slide;
+  /** Rend un chiffre cliquable (son explication) ; clé de explications.ts. */
+  propsChiffre: (cle: string) => ProprietesChiffre;
+}
 
 const texteValeur = (it: ChartDataItem) => it.display_value || String(it.value);
 
@@ -23,7 +30,7 @@ export const PasDeDonnees: React.FC = () => {
   );
 };
 
-const Colonnes: React.FC<{ slide: Slide }> = ({ slide }) => {
+const Colonnes: React.FC<PropsGraphique> = ({ slide, propsChiffre }) => {
   const items = (slide.chart_data ?? []).slice(0, 8);
   if (items.length < 2) return <PasDeDonnees />;
   const double = items.every((it) => it.compare_value != null);
@@ -48,7 +55,7 @@ const Colonnes: React.FC<{ slide: Slide }> = ({ slide }) => {
       )}
       <div className="sf-columns-panel">
         {items.map((it, idx) => (
-          <div key={idx} className={`sf-column-group${it.highlight ? " is-highlight" : ""}${double ? " is-double" : ""}`}>
+          <div key={idx} {...propsChiffre(cleDonnee(idx))} className={`sf-column-group${it.highlight ? " is-highlight" : ""}${double ? " is-double" : ""}`}>
             <div className="sf-column-bars">
               {double && (
                 <div className="sf-column-bar">
@@ -69,14 +76,14 @@ const Colonnes: React.FC<{ slide: Slide }> = ({ slide }) => {
   );
 };
 
-const FaceAFace: React.FC<{ slide: Slide }> = ({ slide }) => {
+const FaceAFace: React.FC<PropsGraphique> = ({ slide, propsChiffre }) => {
   const items = slide.chart_data ?? [];
   if (items.length !== 2) return <PasDeDonnees />;
   const max = Math.max(Math.abs(items[0].value), Math.abs(items[1].value), 1e-9);
   let fort = items.findIndex((it) => it.highlight);
   if (fort < 0) fort = Math.abs(items[0].value) >= Math.abs(items[1].value) ? 0 : 1;
   const carte = (it: ChartDataItem, idx: number) => (
-    <div className={`sf-versus-card${idx === fort ? " is-highlight" : ""}`}>
+    <div {...propsChiffre(cleDonnee(idx))} className={`sf-versus-card${idx === fort ? " is-highlight" : ""}`}>
       <span className="sf-versus-label">{it.label}</span>
       <span className="sf-versus-value">{texteValeur(it)}</span>
       <div className="sf-versus-track">
@@ -95,8 +102,11 @@ const FaceAFace: React.FC<{ slide: Slide }> = ({ slide }) => {
   );
 };
 
-const Repartition: React.FC<{ slide: Slide }> = ({ slide }) => {
-  const parts = (slide.chart_data ?? []).slice(0, 6).filter((it) => it.value > 0);
+const Repartition: React.FC<PropsGraphique> = ({ slide, propsChiffre }) => {
+  const parts = (slide.chart_data ?? [])
+    .slice(0, 6)
+    .map((it, position) => ({ ...it, position }))
+    .filter((it) => it.value > 0);
   const total = parts.reduce((somme, it) => somme + it.value, 0);
   if (parts.length < 2 || total <= 0) return <PasDeDonnees />;
   return (
@@ -105,6 +115,7 @@ const Repartition: React.FC<{ slide: Slide }> = ({ slide }) => {
         {parts.map((it, idx) => (
           <div
             key={idx}
+            onClick={propsChiffre(cleDonnee(it.position)).onClick}
             className={`sf-share-seg sf-tone-${idx}${it.highlight ? " is-highlight" : ""}`}
             style={{ width: `${(it.value / total) * 100}%` }}
           />
@@ -112,7 +123,7 @@ const Repartition: React.FC<{ slide: Slide }> = ({ slide }) => {
       </div>
       <div className="sf-share-legend">
         {parts.map((it, idx) => (
-          <div key={idx} className={`sf-share-item${it.highlight ? " is-highlight" : ""}`}>
+          <div key={idx} {...propsChiffre(cleDonnee(it.position))} className={`sf-share-item${it.highlight ? " is-highlight" : ""}`}>
             <span className={`sf-share-swatch sf-tone-${idx}`} />
             <span className="sf-share-label">{it.label}</span>
             <span className="sf-share-value">{texteValeur(it)}</span>
@@ -123,10 +134,12 @@ const Repartition: React.FC<{ slide: Slide }> = ({ slide }) => {
   );
 };
 
-const Tableau: React.FC<{ slide: Slide }> = ({ slide }) => {
+const Tableau: React.FC<PropsGraphique> = ({ slide, propsChiffre }) => {
   const table = slide.table_data;
   const colonnes = table?.columns ?? [];
-  const lignes = (table?.rows ?? []).filter((l) => l.some((c) => c.trim()));
+  const lignes = (table?.rows ?? [])
+    .map((cellules, position) => ({ cellules, position }))
+    .filter(({ cellules }) => cellules.some((c) => c.trim()));
   if (colonnes.length < 3 || lignes.length < 2) return <PasDeDonnees />;
   const forte = table?.highlight_column ?? null;
   const cellule = (texte: string) => {
@@ -143,7 +156,7 @@ const Tableau: React.FC<{ slide: Slide }> = ({ slide }) => {
           ✕
         </span>
       );
-    return texte;
+    return <span className="sf-cell-text">{texte}</span>;
   };
   return (
     <div className="sf-compare-table-wrap">
@@ -158,11 +171,11 @@ const Tableau: React.FC<{ slide: Slide }> = ({ slide }) => {
           </tr>
         </thead>
         <tbody>
-          {lignes.map((ligne, i) => (
-            <tr key={i}>
+          {lignes.map(({ cellules: ligne, position }) => (
+            <tr key={position}>
               <th scope="row">{ligne[0]}</th>
               {colonnes.slice(1).map((_, j) => (
-                <td key={j} className={forte === j + 1 ? "is-highlight" : undefined}>
+                <td key={j} {...propsChiffre(cleCellule(position, j + 1))} className={forte === j + 1 ? "is-highlight" : undefined}>
                   {cellule(ligne[j + 1] ?? "")}
                 </td>
               ))}
@@ -174,16 +187,16 @@ const Tableau: React.FC<{ slide: Slide }> = ({ slide }) => {
   );
 };
 
-export const GraphiqueComparaison: React.FC<{ slide: Slide }> = ({ slide }) => {
-  switch (slide.layout) {
+export const GraphiqueComparaison: React.FC<PropsGraphique> = (props) => {
+  switch (props.slide.layout) {
     case "column_chart":
-      return <Colonnes slide={slide} />;
+      return <Colonnes {...props} />;
     case "versus":
-      return <FaceAFace slide={slide} />;
+      return <FaceAFace {...props} />;
     case "stacked_share":
-      return <Repartition slide={slide} />;
+      return <Repartition {...props} />;
     case "comparison_table":
-      return <Tableau slide={slide} />;
+      return <Tableau {...props} />;
     default:
       return null;
   }

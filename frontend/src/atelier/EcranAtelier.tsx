@@ -1,6 +1,8 @@
 import React from "react";
 import { ApercuPalette, ChampImage, Icone, MenuActions, MessagesAtelier } from "./Petits";
 import { EditeurCustomVisual, EditeurChartData, EditeurDiagramme, EditeurTableau, PanneauReformulation } from "./Editeurs";
+import { PanneauExplications } from "./PanneauExplications";
+import { chiffresDeLaSlide } from "../explications";
 import { ChoixMiseEnPage } from "./ChoixMiseEnPage";
 import { PanneauVisuels, ReglagesVisuel } from "./PanneauVisuels";
 import { LAYOUTS_CHART, STYLES_DECK, TRANSITIONS_DECK, estimerSecondesSlide, formaterDuree } from "../outils";
@@ -101,7 +103,12 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
     statsRythme,
     renderMiniature,
   } = a;
+  // Chiffre dont l'explication est ouverte ; propre à une slide, donc fermé quand on en change.
+  const [explication, setExplication] = React.useState<{ uid: string; cle: string; saisir: boolean } | null>(null);
   if (!storyboard) return null;
+  const chiffres = slideActive ? chiffresDeLaSlide(slideActive, t.ui.explainStat) : [];
+  const chiffreOuvert =
+    explication && explication.uid === slideActive?._uid ? chiffres.find((ch) => ch.cle === explication.cle) ?? null : null;
   const visuels = slideActive?.visuals ?? [];
   const visuelSelectionne = visuels.find((v) => v.id === visuelActif);
   const changerVisuels = (suivants: Visuel[], avecHistorique: boolean) => {
@@ -288,6 +295,11 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
               editable
               onChange={(patch) => modifierSlideParUid(slideActive._uid, patch, false)}
               onError={setErreur}
+              onExpliquer={(cle, saisir) => {
+                setVisuelActif(null);
+                setExplication({ uid: slideActive._uid, cle, saisir });
+              }}
+              chiffreActif={chiffreOuvert?.cle ?? null}
               onImageDeposee={ajouterImage}
               visuelActif={visuelActif}
               onVisuelActif={setVisuelActif}
@@ -361,6 +373,22 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
                   onClick={() => setDonneesOuvertes((prev) => ({ ...prev, [slideActive._uid]: !prev[slideActive._uid] }))}
                 >
                   {t.step2.btnData}
+                </button>
+              )}
+              {chiffres.length > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={Boolean(chiffreOuvert)}
+                  className={`nn-btn ${chiffreOuvert ? "nn-btn-soft" : "nn-btn-secondary"}`}
+                  onClick={() =>
+                    setExplication(
+                      chiffreOuvert
+                        ? null
+                        : { uid: slideActive._uid, cle: (chiffres.find((ch) => ch.texte) ?? chiffres[0]).cle, saisir: true },
+                    )
+                  }
+                >
+                  {t.ui.explanations}
                 </button>
               )}
               {slideActive.layout === "split_visual" && (
@@ -442,6 +470,18 @@ export const EcranAtelier: React.FC<{ a: Atelier }> = ({ a }) => {
                 )}
               </div>
             </div>
+
+            {chiffreOuvert && (
+              <PanneauExplications
+                slide={slideActive}
+                chiffres={chiffres}
+                ouvert={chiffreOuvert}
+                saisir={explication?.saisir ?? true}
+                onChoisir={(cle) => setExplication({ uid: slideActive._uid, cle, saisir: true })}
+                onChange={(patch) => modifierSlideParUid(slideActive._uid, patch, false)}
+                onClose={() => setExplication(null)}
+              />
+            )}
 
             {(slideActive.alerts?.length ?? 0) > 0 && (
               <div
